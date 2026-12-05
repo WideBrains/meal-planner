@@ -1,0 +1,45 @@
+[project]
+name = "meal-planner-backend"
+version = "0.0.1"
+requires-python = ">=3.12"
+# Why each dependency: docs/decisions/0001-backend-stack-and-db.md (pulp: 0006, anthropic: 0009,
+# httpx and youtube-transcript-api: 0015,
+# psycopg: 0019)
+dependencies = [
+    "fastapi",
+    "uvicorn[standard]",
+    "sqlalchemy>=2.0",
+    "python-dotenv",
+    # <4: PuLP 4 no longer bundles the CBC solver binary (decision 0006).
+    "pulp>=3,<4",
+    # Official SDK: typed errors, retries, structured outputs (decision 0009).
+    "anthropic>=2,<3",
+    # Fetching recipe pages: timeouts, redirects and a byte cap in a few lines (decision 0015).
+    "httpx",
+    # YouTube transcripts without an API key (decision 0015).
+    "youtube-transcript-api>=1,<2",
+    # Postgres driver for the deployed DB; binary wheels bundle libpq (decision 0019).
+    "psycopg[binary]>=3.2,<4",
+]
+
+[project.optional-dependencies]
+dev = ["pytest", "ruff"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["app"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# PuLP 3.x warns about its own 4.0 API changes on every solve; we pin <4 on purpose (0006).
+filterwarnings = ["ignore::DeprecationWarning:pulp.*"]

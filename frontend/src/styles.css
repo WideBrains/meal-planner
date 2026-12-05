@@ -1,0 +1,490 @@
+/* Mobile-first: base styles target a phone; the one media query only caps width on desktop. */
+:root {
+  --bg: #f6f7f5;
+  --surface: #ffffff;
+  --text: #1c1f1d;
+  --muted: #5e6660;
+  --accent: #1f6f4a;
+  --error: #b3261e;
+  --border: #dfe3df;
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #121413;
+    --surface: #1c1f1d;
+    --text: #e8ebe8;
+    --muted: #a3aba5;
+    --accent: #5fc493;
+    --error: #f2948c;
+    --border: #2d322f;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-size: 16px; /* 16px stops iOS Safari zooming into inputs */
+}
+
+.shell {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  max-width: 640px;
+  margin: 0 auto;
+}
+
+.topbar {
+  position: sticky;
+  top: 0;
+  padding: calc(env(safe-area-inset-top) + 12px) 16px 12px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  font-weight: 600;
+}
+
+.content {
+  flex: 1;
+  padding: 16px;
+}
+
+.bottomnav {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  justify-content: space-around;
+  /* Side padding kept small: six tabs must fit a 375 px phone. */
+  padding: 8px 4px calc(env(safe-area-inset-bottom) + 8px);
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+}
+
+.bottomnav a {
+  min-height: 44px; /* Apple's minimum tap target */
+  display: flex;
+  align-items: center;
+  padding: 0 4px;
+  font-size: 0.85rem;
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.bottomnav a.active {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 16px;
+}
+
+.card h1 {
+  margin: 0 0 8px;
+  font-size: 1.1rem;
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.big {
+  margin: 0;
+  font-size: 1.25rem;
+}
+
+.big strong {
+  font-size: 2.5rem;
+  color: var(--accent);
+  margin-right: 6px;
+}
+
+.error {
+  color: var(--error);
+}
+
+/* Phase 1: ingredient list and form */
+.muted {
+  color: var(--muted);
+}
+
+.small {
+  font-size: 0.85rem;
+}
+
+.pre {
+  white-space: pre-line;
+}
+
+input,
+select,
+textarea {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+
+.button {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--bg);
+  font-weight: 600;
+}
+
+.button.danger {
+  color: var(--error);
+  margin-left: auto;
+}
+
+.toolbar {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.chips {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto; /* one swipeable row instead of wrapping on a narrow phone */
+  padding: 4px 0;
+}
+
+.chip {
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: var(--surface);
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.9rem;
+  white-space: nowrap;
+}
+
+.chip.active {
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.list {
+  list-style: none;
+  margin: 0 0 16px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.row {
+  display: block;
+  padding: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.row-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.row-head strong {
+  flex: 1;
+}
+
+.badge {
+  font-size: 0.75rem;
+  padding: 2px 8px;
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--muted);
+}
+
+.warn-badge {
+  color: #b26a00;
+}
+
+.metrics {
+  display: flex;
+  gap: 16px;
+  margin-top: 6px;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.metrics b {
+  color: var(--accent);
+}
+
+.import {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.import p {
+  margin: 4px 0 0;
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.form label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+.form fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.form legend {
+  font-size: 0.9rem;
+  color: var(--muted);
+  padding: 0;
+}
+
+.form p {
+  margin: 0;
+}
+
+.grid2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.actions {
+  display: flex;
+  gap: 8px;
+}
+
+.warning {
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid #e0a43a;
+  background: color-mix(in srgb, #e0a43a 15%, var(--surface));
+}
+
+.warning ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+
+/* Phase 2: solver candidates */
+.portions {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.portions td {
+  padding: 2px 0;
+}
+
+.num {
+  text-align: right;
+  white-space: nowrap;
+  padding-left: 12px !important;
+}
+
+/* Phase 3: recipes */
+.page-title {
+  margin: 0;
+  font-size: 1.1rem;
+  font-weight: 600;
+}
+
+.recipe {
+  margin-top: 8px;
+}
+
+.card a {
+  color: var(--accent);
+}
+
+.recipe-name {
+  font-size: 1.1rem;
+}
+
+.steps {
+  margin: 12px 0 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  line-height: 1.4;
+}
+
+.draft {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+/* Weekly menu (Phase 4) */
+.menu-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.day {
+  margin-bottom: 12px;
+}
+
+.meals {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.meal {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.meal-text {
+  flex: 1;
+  min-width: 0;
+}
+
+/* 44 px: Apple's minimum comfortable tap target. */
+.icon-btn {
+  min-width: 44px;
+  min-height: 44px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.icon-btn.active {
+  border-color: var(--accent);
+}
+
+.icon-btn:disabled {
+  opacity: 0.4;
+}
+
+/* Phase 5: product judge */
+.verdict {
+  border-left: 4px solid var(--muted);
+}
+
+.verdict-base {
+  border-left-color: #2e8b57;
+}
+
+.verdict-bridge {
+  border-left-color: #e0a43a;
+}
+
+.verdict-reject {
+  border-left-color: #c0392b;
+}
+
+.verdict ul {
+  margin: 4px 0 8px;
+  padding-left: 18px;
+}
+
+/* Phase 6: recipe import */
+.imp-controls {
+  display: grid;
+  grid-template-columns: 1fr 6.5rem;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.imp-confirm,
+.imp-unknown {
+  border-left: 4px solid #e0a43a;
+}
+
+.imp-ignored {
+  opacity: 0.55;
+}
+
+/* Insights (Phase 7) */
+.cap {
+  text-transform: capitalize;
+}
+
+.ins-head {
+  margin: 12px 0 4px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.ins-section {
+  margin: 16px 0 8px;
+}
+
+.ins-summary {
+  margin: 10px 0 0;
+  line-height: 1.45;
+}
+
+.ins-misses {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ins-misses .badge,
+.portions .badge {
+  margin-left: 6px;
+}

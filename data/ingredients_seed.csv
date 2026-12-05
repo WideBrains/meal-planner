@@ -1,0 +1,45 @@
+name,role,category,meal_tags,kcal,protein_g,carbs_g,fat_g,fibre_g,price_inr_per_kg,notes
+Paneer (full fat),base,protein,lunch;dinner;snack,265,18,1.2,20.8,0,380,approx; brand varies
+Soya chunks (dry),base,protein,lunch;dinner,345,52,33,0.5,13,140,dry weight; soak before cooking
+Tofu (firm),base,protein,lunch;dinner;breakfast,144,15,3,8,1.5,350,approx
+Moong dal (dry),base,protein,breakfast;lunch;dinner,347,24,63,1.2,16,130,dry weight
+Toor dal (dry),base,protein,lunch;dinner,335,22,63,1.5,15,160,dry weight
+Chana dal (dry),base,protein,lunch;dinner,360,20,60,5,12,110,dry weight
+Masoor dal (dry),base,protein,lunch;dinner,350,25,60,1,11,100,dry weight
+Rajma (dry),base,protein,lunch;dinner,333,24,60,0.8,25,150,dry weight
+Kabuli chana (dry),base,protein,lunch;dinner;snack,364,19,61,6,12,130,dry weight
+Besan,base,protein,breakfast;lunch;dinner,387,22,58,6,10,100,chickpea flour
+Curd (whole milk),base,protein,breakfast;lunch;dinner;snack,61,3.5,4.7,3.3,0,80,approx
+Milk (toned),base,protein,breakfast;snack,58,3.1,4.7,3,0,56,per kg approx
+Rolled oats,base,carb,breakfast;snack,389,13.5,66,6.9,10,200,dry weight
+Wheat atta,base,carb,breakfast;lunch;dinner,340,12,71,1.7,11,45,dry weight
+Rice (white),base,carb,lunch;dinner,360,7,79,0.5,1.3,70,raw weight
+Brown rice,base,carb,lunch;dinner,365,7.5,76,2.7,3.5,110,raw weight
+Quinoa,base,carb,lunch;dinner,368,14,64,6,7,450,raw weight
+Poha (flattened rice),base,carb,breakfast,346,6.6,77,1.2,1,70,dry weight
+Sooji (semolina),base,carb,breakfast,348,10,73,1,3,55,dry weight
+Peanuts,base,fat,breakfast;snack,567,26,16,49,8.5,140,raw
+Peanut butter,base,fat,breakfast;snack,600,25,20,50,6,400,check your jar label
+Chia seeds,base,fat,breakfast;snack,486,17,42,31,34,600,
+Almonds,base,fat,breakfast;snack,579,21,22,50,12.5,900,
+Spinach,base,vegetable,lunch;dinner;breakfast,23,2.9,3.6,0.4,2.2,40,raw
+Cauliflower,base,vegetable,lunch;dinner,25,1.9,5,0.3,2,50,raw
+Broccoli,base,vegetable,lunch;dinner,34,2.8,7,0.4,2.6,150,raw
+Capsicum,base,vegetable,lunch;dinner,20,0.9,4.6,0.2,1.7,80,raw
+Tomato,base,vegetable,lunch;dinner;breakfast,18,0.9,3.9,0.2,1.2,40,raw
+Onion,base,vegetable,lunch;dinner;breakfast,40,1.1,9.3,0.1,1.7,35,raw
+Cabbage,base,vegetable,lunch;dinner,25,1.3,5.8,0.1,2.5,35,raw
+Carrot,base,vegetable,lunch;dinner;snack,41,0.9,9.6,0.2,2.8,50,raw
+Green peas,base,vegetable,lunch;dinner;breakfast,81,5.4,14,0.4,5,100,fresh
+Mushroom,base,vegetable,lunch;dinner,22,3.1,3.3,0.3,1,200,raw
+Bottle gourd,base,vegetable,lunch;dinner,14,0.6,3.4,0,0.5,40,raw
+Cucumber,base,vegetable,lunch;dinner;snack,15,0.7,3.6,0.1,0.5,40,raw
+Potato,base,carb,lunch;dinner;breakfast,77,2,17,0.1,2.2,35,raw
+Sweet corn,base,vegetable,lunch;dinner;snack,86,3.3,19,1.4,2.4,80,kernels
+Banana,base,carb,breakfast;snack,89,1.1,23,0.3,2.6,60,
+Cooking oil,flavour,fat,breakfast;lunch;dinner;snack,900,0,0,100,0,150,cap small quantities
+Ghee,flavour,fat,breakfast;lunch;dinner;snack,900,0,0,100,0,650,cap small quantities
+Butter,flavour,fat,breakfast;lunch;dinner;snack,717,0.9,0.1,81,0,550,
+Garlic,flavour,other,lunch;dinner,149,6.4,33,0.5,2.1,200,
+Ginger,flavour,other,lunch;dinner;breakfast,80,1.8,18,0.8,2,150,
+Whey protein (generic),bridge,other,breakfast;snack,400,80,6,6,0,2200,PLACEHOLDER: replace with your brand's label values
