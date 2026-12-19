@@ -1,7 +1,7 @@
 # 0013: Packaged-product scoring rules (base / bridge / reject)
 
 Date: 2026-12-05
-Status: accepted
+Status: accepted (the snack kcal cap is now a fixed serving cap, 0021)
 
 ## Context
 Phase 5 judges a packaged product from its label: is it a **base** ingredient (protein-dense,

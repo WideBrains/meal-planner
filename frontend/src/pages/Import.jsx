@@ -3,19 +3,20 @@
 // 2. The backend lists the ingredient lines, matched to my ingredients, grams converted in code.
 //    I confirm uncertain matches, pick or ignore unknown ones (each choice is remembered), and
 //    can type grams where the conversion had none.
-// 3. Check: macros and cost per serving, fit for every meal type, tweaks for the chosen one.
-// State is kept in sessionStorage so "Add ingredient" and back doesn't lose the import.
+// 3. Check: macros and cost per serving, whether my day can absorb one serving (decision 0021), tweaks
+//    if it can't.
+// State is kept in sessionStorage so "Add this food" and back doesn't lose the import.
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { apiGet, apiSend } from '../api.js'
-import { MEAL_TAGS } from './Ingredients.jsx'
+import { Back } from '../ui.jsx'
 
 const STORE = 'import-state'
 
 const STATUS_TEXT = {
   matched: 'matched',
-  confirm: 'confirm?',
-  unknown: 'unknown',
+  confirm: 'is this right?',
+  unknown: 'not in your kitchen',
   ignored: 'ignored',
 }
 
@@ -33,7 +34,6 @@ export default function Import() {
   const [found, setFound] = useState(saved.found || null) // ImportOut minus lines
   const [lines, setLines] = useState(saved.lines || [])
   const [servings, setServings] = useState(saved.servings || '1')
-  const [mealType, setMealType] = useState(saved.mealType || 'lunch')
   const [check, setCheck] = useState(null)
   const [ingredients, setIngredients] = useState([])
   const [busy, setBusy] = useState(null) // 'extract' | 'check' | null
@@ -46,8 +46,8 @@ export default function Import() {
   }, [])
 
   useEffect(() => {
-    sessionStorage.setItem(STORE, JSON.stringify({ source, found, lines, servings, mealType }))
-  }, [source, found, lines, servings, mealType])
+    sessionStorage.setItem(STORE, JSON.stringify({ source, found, lines, servings }))
+  }, [source, found, lines, servings])
 
   async function extract(e) {
     e.preventDefault()
@@ -102,7 +102,6 @@ export default function Import() {
     try {
       setCheck(
         await apiSend('POST', '/import/check', {
-          meal_type: mealType,
           servings: Number(servings),
           lines: lines.map((l) => ({
             name: l.name,
@@ -131,12 +130,14 @@ export default function Import() {
 
   const open = lines.filter((l) => !l.ignored && (l.status === 'confirm' || !l.ingredient_id))
   const s = check?.per_serving
-  const chosen = check?.fits.find((f) => f.meal_type === mealType)
 
   return (
     <>
-      <form className="card form" onSubmit={extract}>
-        <h1>Import a recipe</h1>
+      <form className="form" onSubmit={extract}>
+        <div>
+          <Back />
+          <h1>Paste a recipe</h1>
+        </div>
         <label>
           Blog or YouTube link, or the recipe text
           <textarea
@@ -150,7 +151,7 @@ export default function Import() {
         <p className="muted small">Instagram links can't be read: paste the caption text.</p>
         <div className="actions">
           <button className="button primary" disabled={busy !== null}>
-            {busy === 'extract' ? 'Reading…' : 'Read ingredients'}
+            {busy === 'extract' ? 'Reading…' : 'Read the recipe'}
           </button>
           {found && (
             <button type="button" className="button" onClick={reset}>
@@ -162,11 +163,11 @@ export default function Import() {
       </form>
 
       {found && (
-        <section className="card">
+        <section className="card" style={{ marginTop: 20 }}>
           <h1>{found.title}</h1>
           <p className="muted small">
-            From {found.source === 'text' ? 'pasted text' : found.source}. Grams are raw/dry, for
-            the whole recipe.
+            From {found.source === 'text' ? 'pasted text' : found.source}. Grams are raw or dry,
+            for the whole recipe.
           </p>
           {found.warnings.map((w) => (
             <p key={w} className="warning small">
@@ -190,7 +191,7 @@ export default function Import() {
                       value={l.ingredient_id ?? ''}
                       onChange={(e) => remember(i, e.target.value ? Number(e.target.value) : null)}
                     >
-                      <option value="">— choose ingredient —</option>
+                      <option value="">Choose a food</option>
                       {ingredients.map((x) => (
                         <option key={x.id} value={x.id}>
                           {x.name}
@@ -216,12 +217,12 @@ export default function Import() {
                       className="button"
                       onClick={() => remember(i, l.ingredient_id)}
                     >
-                      ✓ Yes, {l.ingredient_name}
+                      Yes, {l.ingredient_name}
                     </button>
                   )}
                   {!l.ignored && !l.ingredient_id && (
                     <Link className="button" to="/ingredients/new">
-                      Add ingredient
+                      Add this food
                     </Link>
                   )}
                   {!l.ignored && l.status !== 'matched' && (
@@ -243,7 +244,7 @@ export default function Import() {
                 </div>
                 {l.warnings.length > 0 && !l.ignored && (
                   <p className="muted small" style={{ margin: '4px 0 0' }}>
-                    ⚠ {l.warnings.join('; ')}
+                    {l.warnings.join('; ')}
                   </p>
                 )}
               </li>
@@ -266,24 +267,10 @@ export default function Import() {
                 }}
               />
             </label>
-            <div className="chips">
-              {MEAL_TAGS.map((t) => (
-                <button
-                  key={t}
-                  type="button"
-                  className={mealType === t ? 'chip active' : 'chip'}
-                  onClick={() => {
-                    setMealType(t)
-                    setCheck(null)
-                  }}
-                >
-                  {t}
-                </button>
-              ))}
-            </div>
             {open.length > 0 && (
               <p className="muted small">
-                {open.length} line(s) still need a choice; they're left out of the check.
+                {open.length === 1 ? '1 line still needs' : `${open.length} lines still need`} a choice.
+                Until then, the check leaves {open.length === 1 ? 'it' : 'them'} out.
               </p>
             )}
             <div className="actions">
@@ -293,7 +280,7 @@ export default function Import() {
                 disabled={busy !== null || !(Number(servings) >= 1)}
                 onClick={runCheck}
               >
-                {busy === 'check' ? 'Checking…' : 'Check macros and budget'}
+                {busy === 'check' ? 'Checking…' : 'Does it fit my day?'}
               </button>
             </div>
           </div>
@@ -301,9 +288,9 @@ export default function Import() {
       )}
 
       {check && (
-        <section className={`card verdict ${chosen.fits ? 'verdict-base' : 'verdict-reject'}`}>
+        <section className={`card ${check.fit.fits ? 'verdict-base' : 'verdict-reject'}`}>
           <h1>
-            {chosen.fits ? 'Fits' : "Doesn't fit"} {mealType}
+            {check.fit.fits ? 'Fits my day' : "Doesn't fit my day"}
             {check.missing.length > 0 && ' (incomplete)'}
           </h1>
           <p className="muted small">One serving of {servings}:</p>
@@ -312,13 +299,13 @@ export default function Import() {
               <b>{s.kcal}</b> kcal
             </span>
             <span>
-              <b>{s.protein_g}</b> g P
+              <b>{s.protein_g} g</b> protein
             </span>
             <span>
-              <b>{s.carbs_g}</b> g C
+              <b>{s.carbs_g} g</b> carbs
             </span>
             <span>
-              <b>{s.fat_g}</b> g F
+              <b>{s.fat_g} g</b> fat
             </span>
             <span>
               <b>₹{s.cost_inr}</b>
@@ -335,36 +322,32 @@ export default function Import() {
             </div>
           )}
 
-          <table className="portions small" style={{ marginTop: 12 }}>
-            <tbody>
-              {check.fits.map((f) => (
-                <tr key={f.meal_type} style={f.meal_type === mealType ? { fontWeight: 600 } : {}}>
-                  <td style={{ whiteSpace: 'nowrap' }}>
-                    {f.fits ? '✓' : '✗'} {f.meal_type}
-                  </td>
-                  <td className="num muted">
-                    {f.fits
-                      ? `≤ ${f.kcal_max} kcal, ≥ ${f.protein_min} g P, ≤ ₹${f.budget_inr}`
-                      : f.problems.join('; ')}
-                  </td>
-                </tr>
+          {check.fit.fits ? (
+            <p className="small" style={{ marginTop: 12 }}>
+              Leaves {check.fit.rest_kcal} kcal and {check.fit.rest_protein_g} g protein for the
+              other meals (one whey scoop already counted).
+            </p>
+          ) : (
+            <ul className="small">
+              {check.fit.problems.map((p) => (
+                <li key={p}>{p}</li>
               ))}
-            </tbody>
-          </table>
+            </ul>
+          )}
 
           {check.tweak && (
             <>
               <p style={{ marginTop: 12 }}>
                 <strong>
                   {check.tweak.feasible
-                    ? `To fit ${mealType}, per serving:`
-                    : `Can't fit ${mealType} by changing amounts ±50%. Closest:`}
+                    ? 'To fit my day, per serving:'
+                    : "Can't fit my day by changing amounts ±50%. Closest:"}
                 </strong>
               </p>
               <ul className="small">
                 {check.tweak.changes.map((c) => (
                   <li key={c.id}>
-                    {c.name}: {c.from_g} → {c.to_g} g
+                    {c.name}: {c.to_g} g instead of {c.from_g} g
                   </li>
                 ))}
               </ul>
@@ -373,7 +356,7 @@ export default function Import() {
                   <b>{check.tweak.result.totals.kcal}</b> kcal
                 </span>
                 <span>
-                  <b>{check.tweak.result.totals.protein_g}</b> g P
+                  <b>{check.tweak.result.totals.protein_g} g</b> protein
                 </span>
                 <span>
                   <b>₹{check.tweak.result.totals.cost_inr}</b>
@@ -397,7 +380,7 @@ export default function Import() {
               .join(', ')}
           </p>
           {check.lines.some((l) => l.warnings.length > 0) && (
-            <p className="muted small">⚠ {check.lines.flatMap((l) => l.warnings).join('; ')}</p>
+            <p className="muted small">{check.lines.flatMap((l) => l.warnings).join('; ')}</p>
           )}
         </section>
       )}

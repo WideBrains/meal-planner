@@ -59,6 +59,8 @@ class SolverIngredient(BaseModel):
     price_inr_per_kg: float
     min_g: int = Field(ge=0)
     max_g: int = Field(ge=0)
+    # A normal helping; the day planner stays near it (decision 0021). None = midpoint.
+    usual_g: int | None = None
 
     @model_validator(mode="after")
     def check_range(self):

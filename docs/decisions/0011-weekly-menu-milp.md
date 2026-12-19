@@ -1,7 +1,7 @@
 # 0011: Weekly menu as one integer program, elastic protein, bridge suggestion
 
 Date: 2026-12-05
-Status: accepted
+Status: superseded by 0021
 
 ## Context
 Phase 4 fills 7 days x 4 meals from saved recipes under rules that must hold in code:

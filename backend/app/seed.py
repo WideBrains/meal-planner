@@ -1,4 +1,6 @@
-"""Load data/ingredients_seed.csv into the database. Run: `python -m app.seed` from backend/.
+"""Load data/ingredients_seed.csv and data/dishes_seed.csv into the database.
+Run: `python -m app.seed` from backend/. `python -m app.seed --limits` also resets my daily
+limits to the values in config.py.
 
 Idempotent: rows are upserted by ingredient name, so re-running never duplicates and
 picks up any edits made to the CSV. Also creates the settings row with placeholder limits
@@ -6,18 +8,25 @@ if it does not exist (never overwrites limits already set). Rows are validated w
 rules as the API (app/validation.py); one bad row stops the whole seed.
 Decisions: docs/decisions/0001-backend-stack-and-db.md,
            docs/decisions/0003-ingredient-macro-basis.md,
-           docs/decisions/0004-kcal-consistency-warning.md
+           docs/decisions/0004-kcal-consistency-warning.md,
+           docs/decisions/0022-dish-book-and-bridges.md
 """
 
+import csv
+import sys
 from pathlib import Path
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.config import DEFAULT_SETTINGS, SEED_CSV
+from app.config import DEFAULT_SETTINGS, DISHES_CSV, SEED_CSV
 from app.db import SessionLocal, init_db
-from app.models import Ingredient, Settings
+from app.models import DishIdea, FoodPref, Ingredient, RecipeItem, Settings
 from app.validation import IngredientIn, parse_csv
+
+# Foods I dropped. Removed from databases seeded earlier, or rated "never" if an old recipe
+# still uses them.
+RETIRED_FOODS = ("Whey protein (generic)", "High-protein atta (MillD)")
 
 
 def upsert_ingredients(db: Session, rows: list[IngredientIn]) -> tuple[int, int]:
@@ -51,11 +60,59 @@ def seed_ingredients(db: Session, csv_path: Path) -> tuple[int, int]:
     return upsert_ingredients(db, rows)
 
 
-def seed_settings(db: Session) -> bool:
-    """Create the single settings row if missing. Returns True if created."""
-    if db.scalar(select(Settings)) is not None:
+def retire_foods(db: Session) -> None:
+    for ing in db.scalars(select(Ingredient).where(Ingredient.name.in_(RETIRED_FOODS))).all():
+        pref = db.get(FoodPref, ing.id)
+        if db.scalar(select(RecipeItem).where(RecipeItem.ingredient_id == ing.id)) is not None:
+            if pref is None:
+                db.add(pref := FoodPref(ingredient_id=ing.id))
+            pref.rating, pref.dishes_done = "never", True
+            continue
+        if pref is not None:
+            db.delete(pref)
+            db.flush()
+        db.delete(ing)
+
+
+def seed_dishes(db: Session, csv_path: Path, seeded_foods: set[str]) -> int:
+    """Add or update the starting dishes by name; my ratings are kept. Returns how many are new.
+
+    Every seeded food is marked as covered, so the LLM only writes dishes for foods I add.
+    """
+    ids = {i.name: i.id for i in db.scalars(select(Ingredient))}
+    existing = {d.name: d for d in db.scalars(select(DishIdea))}
+    new = 0
+    with csv_path.open(encoding="utf-8", newline="") as f:
+        for row in csv.DictReader(f):
+            foods = row["ingredients"].split(";")
+            if unknown := [x for x in foods if x not in ids]:
+                raise ValueError(f"{csv_path}: {row['name']} uses unknown {', '.join(unknown)}")
+            dish = existing.get(row["name"])
+            if dish is None:
+                db.add(dish := DishIdea(name=row["name"], rating="normal"))
+                new += 1
+            dish.meal_types = row["meal_types"]
+            dish.ingredient_ids = [ids[x] for x in foods]
+            dish.steps = row["steps"].split(" | ")
+    for name in seeded_foods:
+        pref = db.get(FoodPref, ids[name])
+        if pref is None:
+            db.add(pref := FoodPref(ingredient_id=ids[name], rating="normal"))
+        pref.dishes_done = True
+    return new
+
+
+def seed_settings(db: Session, reset: bool = False) -> bool:
+    """Create the single settings row if missing; with `reset`, set it back to config.py's
+    limits. Returns True if it was written."""
+    row = db.scalar(select(Settings))
+    if row is not None and not reset:
         return False
-    db.add(Settings(**DEFAULT_SETTINGS))
+    if row is None:
+        db.add(Settings(**DEFAULT_SETTINGS))
+    else:
+        for k, v in DEFAULT_SETTINGS.items():
+            setattr(row, k, v)
     return True
 
 
@@ -63,11 +120,19 @@ def main() -> None:
     init_db()
     with SessionLocal() as db:
         inserted, updated = seed_ingredients(db, SEED_CSV)
-        created = seed_settings(db)
+        db.flush()
+        retire_foods(db)
+        rows, _errors = parse_csv(SEED_CSV.read_text(encoding="utf-8"))
+        dishes = seed_dishes(db, DISHES_CSV, {r.name for r in rows})
+        written = seed_settings(db, reset="--limits" in sys.argv)
         db.commit()
+        s = db.scalar(select(Settings))
+        limits = f"{s.daily_kcal_max:g} kcal, {s.daily_protein_min:g} g, INR {s.daily_budget_inr:g}"
         total = db.scalar(select(func.count()).select_from(Ingredient))
     print(f"Ingredients: {inserted} inserted, {updated} updated, {total} total.")
-    print("Settings: created with placeholder limits." if created else "Settings: kept as is.")
+    print(f"Dishes: {dishes} new.")
+    note = "set" if written else "kept as is (add --limits to reset them)"
+    print(f"Daily limits {note}: {limits}.")
 
 
 if __name__ == "__main__":

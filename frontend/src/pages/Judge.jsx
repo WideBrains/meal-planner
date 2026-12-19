@@ -6,7 +6,8 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { apiSend } from '../api.js'
-import { CATEGORIES, MEAL_TAGS } from './Ingredients.jsx'
+import { CATEGORIES, MEAL_TAGS, cap } from '../foods.js'
+import { Back } from '../ui.jsx'
 
 const NUMBERS = [
   ['kcal', 'kcal'],
@@ -55,9 +56,9 @@ function toLabel(form) {
 }
 
 const VERDICT_TEXT = {
-  base: 'Base: protein-dense, minimally processed',
-  bridge: 'Bridge: processed, but cheaply closes a gap',
-  reject: 'Reject',
+  base: 'Good enough to build meals on',
+  bridge: 'Good for topping up a day',
+  reject: 'Leave it',
 }
 
 export default function Judge() {
@@ -126,7 +127,7 @@ export default function Judge() {
         category,
         meal_tags: tags,
       })
-      navigate(`/ingredients/${saved.id}`)
+      navigate(`/products/${saved.id}`) // does it fit, and what does it replace?
     } catch (err) {
       setError(err.message)
       setBusy(null)
@@ -139,11 +140,14 @@ export default function Judge() {
 
   return (
     <>
-      <form className="card form" onSubmit={judge}>
-        <h1>Judge a product</h1>
+      <form className="form" onSubmit={judge}>
+        <div>
+          <Back />
+          <h1>Scan a label</h1>
+        </div>
 
-        <label className="button" style={{ alignSelf: 'flex-start' }}>
-          {busy === 'photo' ? 'Reading label…' : '📷 Read a label photo'}
+        <label className="button primary" style={{ alignSelf: 'flex-start' }}>
+          {busy === 'photo' ? 'Reading label…' : 'Take a photo of the label'}
           <input
             type="file"
             accept="image/*"
@@ -204,23 +208,23 @@ export default function Judge() {
         {error && <p className="error pre small">{error}</p>}
         <div className="actions">
           <button className="button primary" disabled={busy !== null}>
-            {busy === 'judge' ? 'Judging…' : 'Judge'}
+            {busy === 'judge' ? 'Checking…' : 'Is it worth it?'}
           </button>
         </div>
       </form>
 
       {j && (
-        <section className={`card verdict verdict-${j.verdict}`}>
+        <section className={`card verdict-${j.verdict}`} style={{ marginTop: 20 }}>
           <h1>{VERDICT_TEXT[j.verdict]}</h1>
           {j.gap && (
             <p>
-              <strong>Gap closed:</strong> {j.gap}
+              It closes a gap: {j.gap}
             </p>
           )}
           {j.reasons.length > 0 && (
             <>
               <p className="muted small">
-                {j.verdict === 'reject' ? 'Rejected because:' : 'Not base because:'}
+                {j.verdict === 'reject' ? 'Why:' : 'Not for building meals on, because:'}
               </p>
               <ul className="small">
                 {j.reasons.map((r) => (
@@ -231,10 +235,10 @@ export default function Judge() {
           )}
           <div className="metrics">
             <span>
-              <b>{m.protein_per_100kcal}</b> g P/100 kcal
+              <b>{m.protein_per_100kcal} g</b> protein per 100 kcal
             </span>
             <span>
-              <b>{m.cost_per_10g_protein ?? '–'}</b> ₹/10 g P
+              <b>{m.cost_per_10g_protein === null ? '–' : `₹${m.cost_per_10g_protein}`}</b> per 10 g protein
             </span>
             <span>
               <b>{m.ingredient_count}</b> ingredients
@@ -270,21 +274,24 @@ export default function Judge() {
                     Choose…
                   </option>
                   {CATEGORIES.map((c) => (
-                    <option key={c}>{c}</option>
+                    <option key={c} value={c}>
+                      {cap(c)}
+                    </option>
                   ))}
                 </select>
               </label>
               <fieldset>
-                <legend>Meal tags</legend>
+                <legend>Good for</legend>
                 <div className="chips">
                   {MEAL_TAGS.map((t) => (
                     <button
                       key={t}
                       type="button"
-                      className={tags.includes(t) ? 'chip active' : 'chip'}
+                      className="chip"
+                      aria-pressed={tags.includes(t)}
                       onClick={() => toggleTag(t)}
                     >
-                      {t}
+                      {cap(t)}
                     </button>
                   ))}
                 </div>
@@ -295,7 +302,7 @@ export default function Judge() {
                   disabled={busy !== null || category === ''}
                   onClick={save}
                 >
-                  {busy === 'save' ? 'Saving…' : `Save as ${j.verdict} ingredient`}
+                  {busy === 'save' ? 'Saving…' : 'Save and see if it fits'}
                 </button>
               </div>
             </div>

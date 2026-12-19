@@ -12,7 +12,7 @@ from types import SimpleNamespace
 import pytest
 
 from app import llm
-from app.config import MEAL_TAGS
+from app.config import MAIN_MEALS, MEAL_TAGS
 from app.insights import (
     InsightIngredient,
     InsightLimits,
@@ -27,7 +27,6 @@ from app.insights import (
     summary_facts,
     window,
 )
-from app.menu import BridgeItem
 from app.prompts import insights_user_prompt
 
 MON = date(2026, 12, 7)
@@ -46,7 +45,6 @@ OIL = ing(5, "Oil", category="fat", role="flavour", kcal=900, protein=0, price=1
 INGS = {i.id: i for i in (PANEER, SOYA, RICE, WHEY, OIL)}
 
 LIMITS = InsightLimits(
-    meal={m: (500.0, 20.0) for m in MEAL_TAGS},
     daily_kcal_max=2000.0,
     daily_protein_min=80.0,
     daily_budget_inr=200.0,
@@ -58,62 +56,55 @@ def vals(kcal, protein, cost):
 
 
 def full_day(d, kcal=400, protein=20, cost=40):
-    return {(d, m): vals(kcal, protein, cost) for m in MEAL_TAGS}
+    return {(d, m): vals(kcal, protein, cost) for m in MAIN_MEALS}
 
 
 # --- window -------------------------------------------------------------------------------
 
 
-def test_window_one_and_four_weeks():
-    assert window(MON, 1) == (MON, MON + timedelta(days=6))
-    assert window(MON, 4) == (MON - timedelta(days=21), MON + timedelta(days=6))
+def test_window_ends_on_saturday():
+    assert window(MON, 1) == (MON, MON + timedelta(days=5))
+    assert window(MON, 4) == (MON - timedelta(days=21), MON + timedelta(days=5))
 
 
 # --- missed limits ------------------------------------------------------------------------
 
 
-def test_meal_limits_exactly_at_bound_are_not_missed():
-    values = full_day(MON, kcal=500, protein=20)  # day: 2000 kcal, 80 g, INR 160
-    assert missed_limits(values, LIMITS, [], MON) == []
+def test_daily_limits_exactly_at_bound_are_not_missed():
+    values = full_day(
+        MON, kcal=600, protein=25, cost=60
+    )  # plus the bridge: 2000 kcal, 80 g, INR 200
+    values[(MON, "snack")] = vals(200, 5, 20)
+    assert missed_limits(values, LIMITS) == []
 
 
-def test_meal_over_cap_and_under_floor():
-    values = full_day(MON)
-    values[(MON, "lunch")] = vals(500.5, 19.9, 40)
-    out = missed_limits(values, LIMITS, [], MON)
-    misses = {(x.meal_type, x.limit): x for x in out[0].misses}
-    assert misses[("lunch", "kcal cap")].gap == 0.5
-    assert misses[("lunch", "protein floor")].gap == 0.1
-    assert ("breakfast", "kcal cap") not in misses
+def test_one_big_meal_is_fine_if_the_day_fits():
+    values = full_day(MON, kcal=400, protein=15)
+    values[(MON, "lunch")] = vals(1200, 50, 40)  # 2000 kcal, 80 g
+    assert missed_limits(values, LIMITS) == []
 
 
 def test_daily_limits_only_on_complete_days():
-    values = full_day(MON, protein=20)
-    values[(MON, "snack")] = vals(400, 15, 40)  # day 75 g < 80, and the snack < 20
+    values = full_day(MON, protein=25)  # day 75 g < 80
     tue = MON + timedelta(days=1)
-    values[(tue, "lunch")] = vals(400, 20, 40)  # half-planned day: no daily checks
-    out = missed_limits(values, LIMITS, [], MON)
+    values[(tue, "lunch")] = vals(400, 20, 40)  # half-planned day: no checks
+    out = missed_limits(values, LIMITS)
     assert [d.date for d in out] == [MON]
-    daily = [x for x in out[0].misses if x.meal_type is None]
-    assert [(x.limit, x.gap) for x in daily] == [("daily protein floor", 5.0)]
-    assert daily[0].note.startswith("No bridge item fits")
+    assert [(x.limit, x.gap) for x in out[0].misses] == [("daily protein floor", 5.0)]
 
 
 def test_daily_kcal_and_budget():
-    values = full_day(MON, kcal=500, protein=25, cost=50.01)  # 2000 kcal ok; INR 200.04
-    values[(MON, "dinner")] = vals(500.1, 25, 50.01)
-    limits = InsightLimits(LIMITS.meal | {"dinner": (600.0, 20.0)}, 2000.0, 80.0, 200.0)
-    out = missed_limits(values, limits, [], MON)
+    values = full_day(MON, kcal=600, protein=30, cost=66.68)  # INR 200.04
+    values[(MON, "dinner")] = vals(800.1, 30, 66.68)  # 2000.1 kcal
+    out = missed_limits(values, LIMITS)
     got = {x.limit: x.gap for x in out[0].misses}
     assert got == {"daily kcal cap": 0.1, "daily budget": 0.04}
 
 
-def test_daily_protein_miss_names_the_bridge():
-    values = full_day(MON, protein=19)  # 76 g: 4 g short; meals also short
-    bridge = BridgeItem(id=4, name="Whey", kcal=400, protein_g=80, price_inr_per_kg=2000)
-    out = missed_limits(values, LIMITS, [bridge], MON)
-    note = next(x.note for x in out[0].misses if x.limit == "daily protein floor")
-    assert note.startswith("5 g Whey would close it")  # 4 g / 0.8 = 5 g, rounded up to 5
+def test_stored_bridge_counts_towards_the_day():
+    values = full_day(MON, protein=20)  # 60 g
+    values[(MON, "snack")] = vals(140, 25, 30)
+    assert missed_limits(values, LIMITS) == []
 
 
 # --- protein maths ------------------------------------------------------------------------
@@ -141,7 +132,7 @@ def test_cheapest_uses_category_not_a_cutoff():
 
 
 def test_empty_window():
-    out = build_insights([], {}, INGS, LIMITS, [], MON, 1)
+    out = build_insights([], {}, INGS, LIMITS, MON, 1)
     assert out.planned_meals == 0 and out.missed_days == []
     assert all(m.meals == 0 and m.avg_kcal == 0 and m.most_used == [] for m in out.meal_types)
 
@@ -153,7 +144,7 @@ def test_build_averages_drop_rows_outside_window_and_rank_usage():
         (MON + timedelta(days=1), "lunch", 11),
         (MON + timedelta(days=7), "lunch", 10),  # next week: outside a 1-week window
     ]
-    out = build_insights(planned, items, INGS, LIMITS, [], MON, 1)
+    out = build_insights(planned, items, INGS, LIMITS, MON, 1)
     lunch = next(m for m in out.meal_types if m.meal_type == "lunch")
     # Meal 10: 265 + 350 = 615 kcal, 25 g P, INR 44; meal 11: 172.5 + 525 = 697.5, 36.5, 16.
     assert (lunch.meals, lunch.avg_kcal, lunch.avg_protein_g, lunch.avg_cost_inr) == (
@@ -163,10 +154,7 @@ def test_build_averages_drop_rows_outside_window_and_rank_usage():
         30.0,
     )
     assert [(u.name, u.meals, u.grams) for u in lunch.most_used][0] == ("Rice", 2, 250)
-    assert {(d.date, x.limit) for d in out.missed_days for x in d.misses} == {
-        (MON, "kcal cap"),
-        (MON + timedelta(days=1), "kcal cap"),
-    }
+    assert out.missed_days == []  # no complete day, so nothing to check
 
 
 # --- summary number check -----------------------------------------------------------------
@@ -198,7 +186,7 @@ def fake_api(monkeypatch, replies: list[str]) -> list:
 
 def _facts():
     items = {10: [(1, 100), (3, 100)]}
-    out = build_insights([(MON, "lunch", 10)], items, INGS, LIMITS, [], MON, 1)
+    out = build_insights([(MON, "lunch", 10)], items, INGS, LIMITS, MON, 1)
     return facts_json(summary_facts(out))
 
 

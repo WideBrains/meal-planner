@@ -1,5 +1,80 @@
 # Changelog: what was built and why
 
+## 2026-12-19: Budget at shop amounts, new icon
+**What I built**
+- The weekly budget now counts the shopping list, rounded up to what shops sell (decision 0024). Planning,
+  swapping and "Use it this week" all follow it.
+- A day just above 130 g can no longer show as 129.9 g after rounding.
+- The home-screen icon shows the week strip in food colours.
+
+**Why**
+29 of 30 test weeks cost more at the shop than my budget. Now none of 60 do.
+
+## 2026-12-19: New frontend
+**What I built**
+- Three places instead of six tabs: Plan, Shop, Kitchen, and a + for anything new (decision 0023).
+- Colour means food: each main protein has one colour on every screen, so a repetitive week shows.
+  Foods added later get a colour by themselves.
+- Look: Deep market accents on Forest black, square tiles, Gabarito (bundled, works offline).
+- Links between related things: meal to its foods, its other days and the shopping list; food to its
+  days and dishes; product check to the day it went into.
+- Shopping is grouped and can be ticked off. A tick clears if the plan later needs more.
+- The API returns each meal's foods with grams, the shopping category and each dish's main food.
+
+**Why**
+The old pages were lists of numbers with no path between them. I want to see the week at a glance.
+
+**Fixed on the way**: the product check compared "a day without it" with a day that had it, when the
+product was already in the rotation. It now shows one day.
+
+## 2026-12-19: Dish book, bridges, ratings and product check
+**What I built**
+- A dish book of 67 dishes with steps (decision 0022). Each day the planner picks three and sets the
+  grams. No templates, no forced snack; roti and rice are optional.
+- Limits: at most 1650 kcal, at least 130 g protein (aiming for 150), INR 280 a day, one scoop at most.
+  Monday to Saturday; no eggs on Thursdays.
+- Whey, hung curd or a packaged product is added only when the meals fall short.
+- The app opens on the Menu and plans the current week by itself. New ingredients get dishes from
+  Claude the next time a week is planned.
+- More / Less / Never on every dish, a Dishes page to bring removed ones back, and the same choice
+  per ingredient.
+- After saving a product: does it fit my day, what changes, and "Use it this week".
+- Foods: low-fat paneer and milk from my labels, home-made hung curd, eggs. Removed the high-protein
+  atta and generic whey.
+- Insights and the shopping list count bridges; hung curd is listed as milk.
+- Tests rewritten for the planner, menu and insights; checks on written dishes added.
+
+**Why**
+The menus hit my numbers but were formulaic and needed me to manage them. On 360 test days none fell
+below 130 g or went over 1650 kcal or INR 280.
+
+**Check before trusting it**: hung curd values are estimates and the paneer price is a placeholder.
+
+**To update an existing database**: `python -m app.seed --limits` (see README).
+
+## 2026-12-19: Daily totals only, whole-day planner
+**What I built**
+- `app/planner.py` (decision 0021): plans each day as a whole. At most 1500 kcal, at least 150 g
+  protein, at most one whey scoop, any split between meals. Replaces the weekly program (0011).
+- Variety rules: no dish twice in 14 days, no protein food twice in a day, on neighbouring days in
+  the same meal, or on more than 4 days a week. Milk-and-cereal bowls never get vegetables.
+- My foods: high-protein atta, low-fat milk, muesli, SuperYou (replaces the generic whey row).
+  Portion sizes (min, usual, max) per food in `config.py`.
+- Menu: day totals include the scoop. Swap rebalances that day's other made-up meals. Unused
+  made-up dishes are deleted when a week is replanned.
+- Solver, Import, Judge and Insights no longer use per-meal limits.
+- Tests: `test_planner.py` new; menu, insights, import and product tests updated.
+
+**Why**
+Per-meal limits couldn't reach my targets: days came out at 77-140 g. Planning the day together
+hit both targets on 123 of 126 test days, the rest within 1.2 g.
+
+**Check before trusting it**: the menus lean on the high-protein atta (about 138 g a day) and have
+soya 4 days a week. Carbs, fat, fibre and prices of the new foods are placeholders.
+
+**To update a database seeded earlier**: re-run the seed, delete "Whey protein (generic)" on the
+Ingredients page, and set `daily_kcal_max` 1500 and `daily_protein_min` 150 in `settings`.
+
 ## 2026-12-05: Phase 8, deploy
 **What I built**
 - Hosting plan (decision 0019): Render free web service for the backend, Neon free Postgres,

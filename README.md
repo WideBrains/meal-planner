@@ -1,7 +1,7 @@
 # Meal Planner (personal)
 
-Weekly menus from my own ingredient database, strictly within per-meal calorie/protein limits and
-a budget. Packaged-product judge. Recipe link import with budget check.
+Weekly menus (Monday to Saturday) from my own ingredients and a book of dishes, strictly within daily
+calorie/protein limits and a budget. Packaged-product judge. Recipe link import with budget check.
 
 ## How to feed this to Claude Code (desktop app)
 1. Unzip, then in a terminal: `cd meal-planner && git init && git add . && git commit -m "starter"`.
@@ -26,7 +26,7 @@ cd backend
 python3.12 -m venv .venv
 .venv/bin/pip install -e ".[dev]"
 cp .env.example .env            # optional; defaults work locally
-.venv/bin/python -m app.seed    # loads data/ingredients_seed.csv (safe to re-run)
+.venv/bin/python -m app.seed    # loads the foods and dishes in data/ (safe to re-run)
 
 # frontend
 cd ../frontend
@@ -39,13 +39,17 @@ cp .env.example .env.local      # optional; defaults point at localhost:8000
 cd backend && .venv/bin/uvicorn app.main:app --reload --port 8000
 cd frontend && npm run dev      # http://localhost:5173
 ```
-Check: http://localhost:8000/health returns `{"status":"ok"}`; the frontend home page shows the
-ingredient count. Re-running the seed after editing the CSV updates rows by name.
+Check: http://localhost:8000/health returns `{"status":"ok"}`; the frontend opens on
+Plan and plans this week. Re-running the seed after editing the CSV updates rows by name.
 
-Ingredients tab: search, filter by role and meal tag, tap a row to edit or delete, "+ Add" for
-a new one. "Import CSV" (bottom of the list) takes the same columns as
+The app has three places (decision 0023): **Plan** (the week, a day, a meal), **Shop** (the list, tick it
+off) and **Kitchen** (foods, dishes, saved recipes). **+** scans a label, pastes a recipe, adds a food or
+builds a meal. A food has the same colour everywhere; the colours are in `frontend/src/foods.js`.
+
+Kitchen, Foods: search, filter by use and meal, tap a food to see where it's used, rate it or edit it.
+"Import foods from a CSV file" (bottom of the list) takes the same columns as
 `data/ingredients_seed.csv`. It updates existing rows by name and adds new ones, and imports nothing if
-any row is invalid. Rows whose kcal doesn't match 4P+4C+9F within 15% show ⚠ (decision 0004).
+any row is invalid. Rows whose kcal doesn't match 4P+4C+9F within 15% say "check the values" (decision 0004).
 
 API (http://localhost:8000/docs for the interactive version):
 | Method | Path | Notes |
@@ -59,26 +63,31 @@ API (http://localhost:8000/docs for the interactive version):
 | GET | `/recipes/{id}` | One recipe: items (raw/dry grams), totals snapshot, steps |
 | POST | `/recipes/draft` | `{"meal_type": "lunch", "items": [{"id": 3, "grams": 147}, ...], "totals": {...}}` (a solver candidate). Re-checks the numbers, then Claude writes name/steps/prep time. Nothing saved. 422 stale or over limit, 503 no API key, 502 LLM failure |
 | POST | `/recipes` | The draft body plus `name`, `steps`, `prep_minutes`. Same checks again; 201 with the saved recipe |
-| GET | `/menu?start=2026-12-07` | The week's meals, day totals, protein shortfall, bridge suggestion, cost vs budget, `rule_errors` if recipes changed since planning |
-| POST | `/menu/generate` | `{"start": "2026-12-07", "seed": null}`. Keeps locked meals; 422 with the blocking rule if no menu fits |
+| GET | `/menu?start=2026-12-07` | The week's meals, bridges, day totals, protein shortfall, cost vs budget, `rule_errors` if something changed since planning. Any day of the week works as `start` |
+| POST | `/menu/generate` | `{"start": "2026-12-07", "today": "2026-12-09", "seed": null}`. Keeps locked meals and days before `today`; writes dishes for new foods first (`notes` says so). 422 with the reason if a day can't be planned |
+| POST | `/menu/use` | `{"start", "today", "ingredient_id"}`: replan one day of this week so it contains that food. writes its dishes first if it's new |
+| GET | `/dishes` | The dish book with ratings |
+| PUT | `/dishes/{id}/rating` | `{"rating": "more" \| "normal" \| "less" \| "never"}` |
+| GET, PUT | `/ingredients/{id}/pref` | `{"serving_g": 60, "rating": "normal"}`; null serving = none |
+| GET | `/products/{id}/fit` | Verdict (`fits`, `sometimes`, `no`), share of days it works on, what it replaces, an example day before and after |
 | POST | `/menu/lock` | `{"start", "date", "meal_type", "locked": true}` |
-| POST | `/menu/swap` | `{"start", "date", "meal_type", "seed": null}`. 409 if locked or the week isn't complete |
+| POST | `/menu/swap` | `{"start", "date", "meal_type", "seed": null}`. That day's other dishes may shift grams. 409 if locked or the week isn't complete |
 | GET | `/menu/shopping?start=2026-12-07` | Items with `grams_needed`, `grams_to_buy`, `cost_inr`, `bridge`; total vs budget |
 | POST | `/import/extract` | `{"source": "<blog or YouTube URL, or pasted text>"}`. Ingredient lines with match status, ingredient and grams (whole recipe), servings, warnings. 422 Instagram link / nothing found, 502 fetch or LLM failure, 503 no API key |
 | POST | `/import/alias` | `{"phrase": "jeera", "ingredient_id": null}`: remember a match (`null` = ignore). 204 |
-| POST | `/import/check` | `{"meal_type": "lunch", "servings": 2, "lines": [{"name", "ingredient_id", "quantity", "unit", "grams", "ignored"}]}`. Per-serving macros and cost, fit for each meal type, tweaks for the chosen one. Nothing saved |
+| POST | `/import/check` | `{"servings": 2, "lines": [{"name", "ingredient_id", "quantity", "unit", "grams", "ignored"}]}`. Per-serving macros and cost, whether my day can absorb it, tweaks if not. Nothing saved |
 | GET | `/insights?start=2026-12-07&weeks=1` | Per meal type averages, most-used ingredients, protein by source, cheapest protein sources, missed limits by day. `weeks=4`: the 4 weeks ending with that week. Recomputed at current prices and limits |
 | POST | `/insights/summary` | `{"start": "2026-12-07", "weeks": 4}`. `{summary, error}`: LLM text that may only repeat the computed numbers; 422 if nothing is planned |
-| POST | `/solve` | `{"meal_type": "lunch", "n": 5, "objective": "volume", "kcal_max": null, "protein_min": null, "fibre_min": null, "carbs_max": null, "exclude": [[1, 3, 5, 6]], "seed": null}`. Only `meal_type` is required; null limits come from settings. Returns `{limits, objective, candidates, tried, rejected}` |
+| POST | `/solve` | `{"meal_type": "lunch", "n": 5, "objective": "volume", "kcal_max": null, "protein_min": null, "fibre_min": null, "carbs_max": null, "exclude": [[1, 3, 5, 6]], "seed": null}`. Only `meal_type` is required; null `kcal_max` = that meal's share of the day, null `protein_min` = none. Returns `{limits, objective, candidates, tried, rejected}` |
 
-Solver tab: pick a meal type and tap Solve to get up to N meals with exact raw/dry grams, totals
+Build a meal (under +): pick a meal and tap "Find meals" to get up to N meals with exact raw/dry grams, totals
 and cost that fit my limits (decisions 0005–0007). "Show others" gives combinations not shown
 yet. If nothing fits, the line above the cards says which limits the tried combos missed.
 
-Recipes: on the Solver tab, tap "Generate recipe" under a candidate. Claude writes a name, steps
+Recipes: tap "Write a recipe" under a candidate. Claude writes a name, steps
 and prep time for exactly those grams; the backend rejects any reply that changes a quantity
-(decisions 0009, 0010). Tap Save to keep it, or Try again. The Recipes tab lists saved recipes;
-tap one for the detail page. Needs `ANTHROPIC_API_KEY` in `backend/.env`. An ingredient used
+(decisions 0009, 0010). Tap Save to keep it, or Try again. Kitchen, My recipes lists the
+saved ones. Needs `ANTHROPIC_API_KEY` in `backend/.env`. An ingredient used
 by a saved recipe can't be deleted.
 
 Schema changed? There are no migrations yet (decision 0001): delete `backend/meal_planner.db`
@@ -90,31 +99,47 @@ CSV imports must include the `category` column (protein, carb, vegetable, fat, o
 `sqlite3 backend/meal_planner.db "drop table settings;"`, re-run the seed (placeholder limits
 come back; set your real ones), restart the backend.
 
-Menu tab (decisions 0011, 0012): pick the week's start date and tap "Generate week". Locked
-meals (🔒) stay when you regenerate; ⇄ swaps one meal and keeps the rest. A day short on
-protein shows a bridge item to add. If a meal type has fewer than 10 usable recipes, the
-solver generates and saves some (named after their ingredients, no steps yet). "Shopping
-list" sums the week's raw/dry grams, rounded up to 50 g, with cost and total vs the weekly
-budget (7 x daily budget).
+Plan (decision 0022): opening the app plans the current week if it's empty; "Replan the week" plans it
+again from today on. Every day stays under 1650 kcal and INR 280 and reaches 130 g protein, aiming
+for 150. No eggs on Thursdays, nothing on Sundays. Tap a dish for its grams and steps. More / Less
+change how often a dish comes up; Never removes it and swaps it out of this week (bring it back in
+Kitchen, Dishes, Removed). Keep holds a meal in place; Swap replaces it. If the meals fall short, the day says what to
+add: a scoop, hung curd or a packaged product. The shopping list rounds up to 50 g or whole servings
+and lists milk instead of hung curd; the weekly budget counts those amounts (decision 0024). Portions and variety rules are in `backend/app/config.py`.
 
-Judge tab (decisions 0013, 0014): "Read a label photo" fills the form from a photo (check every
+Adding food: tap +, then "Add a food" or "Scan a label". A base gets six dishes
+from Claude (about USD 0.014 each food) the next time a week is planned; weeks already planned don't
+change. Give packaged food a serving size so it's only used in whole servings. After saving a product,
+the app shows whether it fits your day, what changes, and "Use it this week".
+
+**Updating a database seeded earlier?** Run this once. It adds the dishes and new foods, retires the
+generic whey and the high-protein atta, and sets the limits in `config.py`:
+```bash
+cd backend && .venv/bin/python -m app.seed --limits
+```
+If it stops with `no such column: settings.daily_protein_min`, the file is from before Phase 4: run
+`sqlite3 backend/meal_planner.db "drop table settings;"` from the project folder, then the seed again.
+Without `--limits` the seed never changes your limits, and it always keeps your ratings. It does
+overwrite foods listed in `data/ingredients_seed.csv`, so correct their prices and macros there. Locally that's
+the SQLite file; for Neon, put `DATABASE_URL` in front as in the deploy steps.
+
+Scan a label (decisions 0013, 0014): "Take a photo of the label" fills the form from a photo (check every
 value; unreadable ones stay empty), or type the per 100 g values, serving, pack size, price
-and ingredient list. "Judge" gives base / bridge / reject, computed in code from the
+and ingredient list. "Is it worth it?" gives good for meals (base), good for topping up (bridge) or leave it (reject), computed in code from the
 thresholds in `backend/app/config.py`, plus an LLM explanation and red flags. Base and bridge
 products can be saved as ingredients. If judging fails with "no such column:
 settings.daily_protein_min", your database predates Phase 4: delete `backend/meal_planner.db`
 (or drop its `settings` table) and re-run `python -m app.seed`.
 
-Import (decisions 0015-0017): on the Recipes tab, tap "Import from link". Paste a blog or
+Import (decisions 0015-0017): tap +, then "Paste a recipe". Paste a blog or
 YouTube link, or the recipe text (for Instagram, paste the caption: links aren't read).
 Blogs with recipe data (JSON-LD) are read in code; other pages, YouTube (description +
 transcript) and pasted text go through Claude, which only copies the amount phrases; code
-turns them into numbers. Each line shows its matched ingredient: confirm the "confirm?" ones,
-pick or ignore unknown ones (spices you don't track: Ignore), or "Add ingredient". Every choice
-is remembered for next time. Type grams where the conversion had none. Set servings and the
-meal type, then "Check": per-serving macros and cost, ✓/✗ for every meal type (budget = the
-meal's share of the daily budget by kcal cap), and, if it doesn't fit, the smallest change
-to the amounts (each within 50-150 %) that would. Cups, spoons and piece weights are in
+turns them into numbers. Each line shows its matched ingredient: confirm the "is this right?" ones,
+pick or ignore unknown ones (spices you don't track: Ignore), or "Add this food". Every choice
+is remembered for next time. Type grams where the conversion had none. Set servings, then
+"Does it fit my day?": per-serving macros and cost, whether the rest of the day can still reach your totals
+(decision 0021), and, if not, the smallest change to the amounts (each within 50-150 %) that would. Cups, spoons and piece weights are in
 `backend/app/config.py` (`DENSITY_G_PER_ML`, `PIECE_GRAMS`); add entries as needed. The import
 adds an `ingredient_aliases` table, created on startup: no reset needed.
 
@@ -127,8 +152,9 @@ cd backend
 Tests cover only the solver, menu rules, product scoring and recipe parsing (CLAUDE.md).
 `tests/test_solver.py` checks feasible, infeasible and boundary cases, the objectives and the
 candidate generator, using hand-built ingredients (no database needed).
-`tests/test_menu.py` checks every menu rule (14-day repeats incl. history, protein rotation,
-kcal cap, budget, protein floor), lock and swap, bridge grams and room, and shopping rounding.
+`tests/test_planner.py` plans weeks from the seed foods and dishes and checks limits, variety, eggs,
+ratings, locks, swaps, bridges and the product check. `tests/test_menu.py` checks each rule on a
+stored week and the shopping list.
 `tests/test_products.py` checks the product verdict at every threshold, the protein-chips
 example, ingredient-list parsing and the checks on the LLM's flags and explanation.
 `tests/test_import.py` checks source detection, JSON-LD reading, amount and servings parsing,
@@ -137,7 +163,7 @@ the tweak solver (inline HTML and a fake API: no network).
 `tests/test_insights.py` checks the insights window, missed limits at their boundaries (counted
 under menu rules), protein-cost maths and the summary's number check with a fake API call.
 `tests/test_recipes.py` checks LLM reply parsing and the quantity rules, recompute and the retry
-logic with a fake API call: no network, no API key, no cost. The seed doubles as a
+logic, and the rules for dishes Claude writes, with a fake API call: no network, no API key, no cost. The seed doubles as a
 check of the CSV: it validates every row and refuses to load if any is invalid.
 
 PuLP is pinned to `>=3,<4` because 3.x bundles the CBC solver; nothing else to install
@@ -169,8 +195,8 @@ python3 -c "import secrets; print(secrets.token_urlsafe(32))"
    cd backend
     DATABASE_URL='<the Neon URL>' .venv/bin/python -m app.seed
    ```
-   This writes the placeholder limits in `config.py` into `settings`. To use your real limits,
-   edit the `settings` row in Neon's SQL editor (Tables -> settings). Recipes, menus and
+   This writes the limits in `config.py` (1650 kcal, 130 g protein, INR 280 a day) into
+   `settings`. To change them, edit the `daily_...` columns of the `settings` row in Neon's SQL editor (Tables -> settings). Recipes, menus and
    aliases from your local SQLite are not copied.
 
 **3. Backend: Render**
@@ -228,7 +254,7 @@ python3 -c "import secrets; print(secrets.token_urlsafe(32))"
 | backend/.env | `DATABASE_URL` | SQLite at `backend/meal_planner.db` | Neon `postgresql://...` on deploy (pasted as is) |
 | backend/.env | `CORS_ORIGINS` | `http://localhost:5173` | Comma-separated origins allowed to call the API; `https://<user>.github.io` on deploy |
 | backend/.env | `APP_TOKEN` | (none: auth off) | Shared secret every request must send as `Authorization: Bearer ...` (decision 0020). Required when `DATABASE_URL` is Postgres; the server won't start without it |
-| backend/.env | `ANTHROPIC_API_KEY` | (none) | Recipe writing, label photos, product explanations, recipe import, insights summary. Without it, "Generate recipe", "Read a label photo" and importing pages without recipe data return 503; judging still works without the explanation, and blog imports with JSON-LD still work with exact and remembered matches only |
+| backend/.env | `ANTHROPIC_API_KEY` | (none) | Dishes for new foods, recipe writing, label photos, product explanations, recipe import, insights summary. Without it, menus are planned from the existing dishes, "Generate recipe", "Read a label photo" and importing pages without recipe data return 503; judging still works without the explanation, and blog imports with JSON-LD still work with exact and remembered matches only |
 | frontend/.env.local | `VITE_API_URL` | `http://localhost:8000` | Backend base URL. On Pages: the `VITE_API_URL` repository variable |
 | frontend/.env.local | `VITE_BASE` | `/` | Public base path. On Pages the workflow sets `/<repo>/` |
 | Render | `PYTHON_VERSION` | Render's default | `3.12.8` |

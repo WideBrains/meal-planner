@@ -1,69 +1,19 @@
-// One saved recipe: ingredients with raw/dry grams, totals, prep time and steps.
-// RecipeView is shared with the Solver page, which shows an unsaved draft the same way.
+// One saved recipe: foods with raw/dry grams, totals, prep time and steps.
+// Steps is shared with the meal builder, which shows an unsaved draft the same way.
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { apiGet } from '../api.js'
+import { cap, foodStyle, grams, markColor, rupees, short } from '../foods.js'
+import { Back, Bar } from '../ui.jsx'
 
-// `items`: [{id, name, grams}]; `totals`: as returned by the API (computed in code, never by
-// the LLM). `showNumbers={false}` hides grams and totals where the candidate card above
-// already shows them (Solver draft).
-export function RecipeView({
-  name,
-  mealType,
-  prepMinutes,
-  items,
-  totals,
-  steps,
-  showNumbers = true,
-}) {
+export function Steps({ steps }) {
+  if (steps.length === 0) return <p className="muted">Nothing to cook.</p>
   return (
-    <>
-      <div className="row-head">
-        <strong className="recipe-name">{name}</strong>
-        <span className="badge">{mealType}</span>
-      </div>
-      <p className="muted small">
-        1 serving · {prepMinutes} min · raw/dry grams
-      </p>
-      {showNumbers && (
-        <>
-          <table className="portions">
-            <tbody>
-              {items.map((p) => (
-                <tr key={p.id}>
-                  <td>{p.name}</td>
-                  <td className="num">
-                    <b>{p.grams} g</b>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <div className="metrics">
-            <span>
-              <b>{totals.kcal}</b> kcal
-            </span>
-            <span>
-              <b>{totals.protein_g}</b> g P
-            </span>
-            <span>
-              <b>₹{totals.cost_inr}</b>
-            </span>
-          </div>
-          <div className="muted small">
-            carbs {totals.carbs_g} g · fat {totals.fat_g} g · fibre {totals.fibre_g} g
-          </div>
-        </>
-      )}
-      {steps.length === 0 && (
-        <p className="muted small">No steps yet: the weekly menu generated this meal.</p>
-      )}
-      <ol className="steps">
-        {steps.map((s, i) => (
-          <li key={i}>{s}</li>
-        ))}
-      </ol>
-    </>
+    <ol className="steps">
+      {steps.map((s, i) => (
+        <li key={i}>{s}</li>
+      ))}
+    </ol>
   )
 }
 
@@ -78,25 +28,57 @@ export default function RecipeDetail() {
       .catch((e) => setError(e.message))
   }, [id])
 
+  if (!recipe) {
+    return (
+      <section>
+        <Back />
+        {error ? <p className="error pre">{error}</p> : <p>Loading…</p>}
+      </section>
+    )
+  }
+  const items = [...recipe.items].sort((a, b) => b.grams - a.grams)
+  // The heaviest protein gives the recipe its colour.
+  const main = items.find((i) => i.category === 'protein')
+  const t = recipe.totals
   return (
     <section>
-      <Link to="/recipes" className="muted small">
-        ← Recipes
-      </Link>
-      {error && <p className="error pre">{error}</p>}
-      {!error && !recipe && <p>Loading…</p>}
-      {recipe && (
-        <div className="card recipe">
-          <RecipeView
-            name={recipe.name}
-            mealType={recipe.meal_type}
-            prepMinutes={recipe.prep_minutes}
-            items={recipe.items}
-            totals={recipe.totals}
-            steps={recipe.steps}
-          />
+      <Back />
+      <div className="hero" style={foodStyle(main?.name)}>
+        <h1>{recipe.name}</h1>
+        <p>
+          {cap(recipe.meal_type)}
+          {recipe.prep_minutes > 0 && `, ${recipe.prep_minutes} min`}
+        </p>
+      </div>
+      <div className="stats">
+        <div>
+          <b>{Math.round(t.protein_g)} g</b>protein
         </div>
-      )}
+        <div>
+          <b>{Math.round(t.kcal)}</b>kcal
+        </div>
+        <div>
+          <b>{rupees(t.cost_inr)}</b>cost
+        </div>
+      </div>
+      <p className="muted small">
+        Carbs {t.carbs_g} g, fat {t.fat_g} g, fibre {t.fibre_g} g
+      </p>
+      <h2>What goes in</h2>
+      {items.map((i) => (
+        <Link key={i.id} to={`/kitchen/${i.id}`} style={{ textDecoration: 'none' }}>
+          <Bar
+            name={short(i.name)}
+            share={i.grams / items[0].grams}
+            color={i.category === 'protein' ? markColor(i) : undefined}
+          >
+            {grams(i.grams)}
+          </Bar>
+        </Link>
+      ))}
+      <p className="muted small">Raw or dry weight, one serving.</p>
+      <h2>How to make it</h2>
+      <Steps steps={recipe.steps} />
     </section>
   )
 }

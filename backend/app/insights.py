@@ -3,10 +3,12 @@
 Pure functions over planned meals (`menu_history` rows: there is no log of what I ate). Every
 slot is recomputed from its recipe items x the current ingredient table and checked against
 the current settings, so a price change shows up here; that is also why these figures can
-differ from the Menu page, which shows each recipe's saved totals. app/main.py loads the rows
+differ from the Plan page, which shows each recipe's saved totals. app/main.py loads the rows
 and calls `build_insights`. The optional summary (app/llm.py `summarize_insights`) only
 rewords these numbers; `check_summary` proves it introduced none.
-Decision: docs/decisions/0018-insights.md
+Decisions: docs/decisions/0018-insights.md,
+           docs/decisions/0021-daily-only-limits-whole-day-planner.md (daily limits only),
+           docs/decisions/0022-dish-book-and-bridges.md (three meals plus a stored bridge)
 """
 
 import json
@@ -17,14 +19,14 @@ from datetime import date, timedelta
 from pydantic import BaseModel, Field
 
 from app.config import (
-    BRIDGE_ROUND_G,
     INSIGHTS_PROTEIN_CATEGORIES,
     INSIGHTS_SUMMARY_MAX_CHARS,
     INSIGHTS_SUMMARY_MAX_MISSES,
     INSIGHTS_TOP_N,
+    MAIN_MEALS,
     MEAL_TAGS,
+    WEEK_DAYS,
 )
-from app.menu import BridgeItem, bridge_suggestions
 
 _TOL = 1e-6  # float noise when comparing sums with limits, as in menu.py
 
@@ -47,7 +49,6 @@ class InsightIngredient:
 
 @dataclass(frozen=True)
 class InsightLimits:
-    meal: dict[str, tuple[float, float]]  # meal type -> (kcal cap, protein floor)
     daily_kcal_max: float
     daily_protein_min: float
     daily_budget_inr: float
@@ -89,7 +90,7 @@ class MealInsight(BaseModel):
 
 class Miss(BaseModel):
     meal_type: str | None  # None = a daily limit
-    limit: str  # "kcal cap" | "protein floor" | "daily kcal cap" | ...
+    limit: str  # "daily kcal cap" | "daily protein floor" | "daily budget"
     value: float
     bound: float
     gap: float  # always positive: how far past the limit
@@ -107,14 +108,14 @@ class InsightsOut(BaseModel):
     last: date  # window end
     weeks: int
     planned_meals: int
-    complete_days: int  # days with all four meals planned: only these get daily checks
+    complete_days: int  # days with all three meals planned: only these get daily checks
     meal_types: list[MealInsight]
     missed_days: list[MissedDay]
 
 
 def window(start: date, weeks: int) -> tuple[date, date]:
     """The selected week, or that week plus the weeks before it (decision 0018)."""
-    return start - timedelta(days=7 * (weeks - 1)), start + timedelta(days=6)
+    return start - timedelta(days=7 * (weeks - 1)), start + timedelta(days=WEEK_DAYS - 1)
 
 
 def is_protein_source(ing: InsightIngredient) -> bool:
@@ -258,86 +259,32 @@ def _miss(meal, limit, value, bound, note=None) -> Miss:
     )
 
 
-def missed_limits(
-    values: dict[tuple[date, str], dict],
-    limits: InsightLimits,
-    bridges: list[BridgeItem],
-    first: date,
-) -> list[MissedDay]:
-    """Every limit a planned day missed, checked in plain Python against current settings.
+def missed_limits(values: dict[tuple[date, str], dict], limits: InsightLimits) -> list[MissedDay]:
+    """Every daily limit a planned day missed, checked in plain Python against current settings.
 
-    Per meal: over its kcal cap, under its protein floor. Per complete day (all four meals
-    planned; a half-planned day would always look short): over the daily kcal cap, under the
-    daily protein floor, over the daily budget. A daily protein miss says whether a bridge item
-    would close it, via menu.bridge_suggestions with each 7-day block's remaining budget (the
-    same room the Menu page uses when the block is the selected week).
+    Only complete days (all three meals planned; a half-planned day would always look short).
+    The day's bridge is a planned row like any meal, so it counts by itself (decision 0022).
     Edge cases: a day with no misses is left out; days come back in date order.
     """
     by_day: dict[date, dict[str, dict]] = {}
     for (d, meal), v in values.items():
         by_day.setdefault(d, {})[meal] = v
-    complete = {d: m for d, m in by_day.items() if len(m) == len(MEAL_TAGS)}
     totals = {
         d: {k: sum(v[k] for v in meals.values()) for k in ("kcal", "protein_g", "cost_inr")}
-        for d, meals in complete.items()
+        for d, meals in by_day.items()
+        if set(MAIN_MEALS) <= set(meals)
     }
 
-    # Bridge notes, one 7-day block at a time so the budget room is per week.
-    notes: dict[date, str] = {}
-    blocks: dict[int, list[date]] = {}
-    for d in by_day:
-        blocks.setdefault((d - first).days // 7, []).append(d)
-    for days in blocks.values():
-        spent = sum(v["cost_inr"] for d in days for v in by_day[d].values())
-        short = {
-            d: limits.daily_protein_min - totals[d]["protein_g"]
-            for d in days
-            if d in totals and totals[d]["protein_g"] < limits.daily_protein_min - _TOL
-        }
-        found = bridge_suggestions(
-            short,
-            {d: totals[d]["kcal"] for d in short},
-            limits.daily_kcal_max,
-            7 * limits.daily_budget_inr - spent,
-            bridges,
-            BRIDGE_ROUND_G,
-        )
-        for d, b in found.items():
-            notes[d] = (
-                f"{b.grams} g {b.name} would close it (+{b.protein_g} g protein, "
-                f"{b.kcal} kcal, INR {b.cost_inr})"
-                if b
-                else "No bridge item fits this day's kcal or the week's budget"
-            )
-
     out = []
-    for d in sorted(by_day):
+    for d, t in sorted(totals.items()):
         misses = []
-        for meal in MEAL_TAGS:
-            v = by_day[d].get(meal)
-            if v is None:
-                continue
-            kcal_max, protein_min = limits.meal[meal]
-            if v["kcal"] > kcal_max + _TOL:
-                misses.append(_miss(meal, "kcal cap", v["kcal"], kcal_max))
-            if v["protein_g"] < protein_min - _TOL:
-                misses.append(_miss(meal, "protein floor", v["protein_g"], protein_min))
-        t = totals.get(d)
-        if t is not None:
-            if t["kcal"] > limits.daily_kcal_max + _TOL:
-                misses.append(_miss(None, "daily kcal cap", t["kcal"], limits.daily_kcal_max))
-            if t["protein_g"] < limits.daily_protein_min - _TOL:
-                misses.append(
-                    _miss(
-                        None,
-                        "daily protein floor",
-                        t["protein_g"],
-                        limits.daily_protein_min,
-                        notes.get(d),
-                    )
-                )
-            if t["cost_inr"] > limits.daily_budget_inr + _TOL:
-                misses.append(_miss(None, "daily budget", t["cost_inr"], limits.daily_budget_inr))
+        if t["kcal"] > limits.daily_kcal_max + _TOL:
+            misses.append(_miss(None, "daily kcal cap", t["kcal"], limits.daily_kcal_max))
+        if t["protein_g"] < limits.daily_protein_min - _TOL:
+            floor = limits.daily_protein_min
+            misses.append(_miss(None, "daily protein floor", t["protein_g"], floor))
+        if t["cost_inr"] > limits.daily_budget_inr + _TOL:
+            misses.append(_miss(None, "daily budget", t["cost_inr"], limits.daily_budget_inr))
         if misses:
             out.append(MissedDay(date=d, misses=misses))
     return out
@@ -348,7 +295,6 @@ def build_insights(
     items: dict[int, list[tuple[int, int]]],
     ingredients: dict[int, InsightIngredient],
     limits: InsightLimits,
-    bridges: list[BridgeItem],
     start: date,
     weeks: int,
 ) -> InsightsOut:
@@ -379,18 +325,18 @@ def build_insights(
                 cheapest=cheapest_protein(meal, ingredients, used),
             )
         )
-    days: dict[date, int] = {}
-    for d, _m, _r in planned:
-        days[d] = days.get(d, 0) + 1
+    days: dict[date, set[str]] = {}
+    for d, m, _r in planned:
+        days.setdefault(d, set()).add(m)
     return InsightsOut(
         start=start,
         first=first,
         last=last,
         weeks=weeks,
         planned_meals=len(planned),
-        complete_days=sum(1 for c in days.values() if c == len(MEAL_TAGS)),
+        complete_days=sum(1 for m in days.values() if set(MAIN_MEALS) <= m),
         meal_types=meal_types,
-        missed_days=missed_limits(values, limits, bridges, first),
+        missed_days=missed_limits(values, limits),
     )
 
 

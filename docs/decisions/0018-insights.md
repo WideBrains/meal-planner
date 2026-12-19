@@ -1,7 +1,8 @@
 # 0018: Insights per meal type, computed from planned meals, with an optional checked summary
 
 Date: 2026-12-05
-Status: accepted
+Status: accepted (per-meal limit checks removed by 0021; bridges are
+planned rows since 0022)
 
 ## Context
 Phase 7 shows, per meal type: average kcal, protein and cost; most-used ingredients; cost per

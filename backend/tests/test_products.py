@@ -34,7 +34,7 @@ from app.products import (
     processing_markers,
 )
 
-SNACK_CAP = 250
+SERVING_CAP = 250
 
 # Illustrative protein-chips label (made-up but typical values, per 100 g): soy-based, seasoned,
 # with maltodextrin and MSG. 30 g protein / 440 kcal = 6.8 g per 100 kcal; INR 60 for 60 g =
@@ -82,14 +82,14 @@ def label(base=TOFU, **overrides) -> LabelIn:
 
 
 def verdict(base=TOFU, **overrides) -> str:
-    return judge(label(base, **overrides), SNACK_CAP).verdict
+    return judge(label(base, **overrides), SERVING_CAP).verdict
 
 
 # --- the example from the phase brief -----------------------------------------------------
 
 
 def test_protein_chips_are_bridge_not_base():
-    j = judge(label(CHIPS), SNACK_CAP)
+    j = judge(label(CHIPS), SERVING_CAP)
     assert j.verdict == "bridge"
     # Not base: density, sodium and processing (maltodextrin + MSG).
     assert "protein 6.8 g per 100 kcal is below 8 g" in j.reasons
@@ -97,7 +97,7 @@ def test_protein_chips_are_bridge_not_base():
     assert "processing markers: maltodextrin, 621" in j.reasons
     assert j.gap == (
         "protein: one 30 g serving adds 9 g protein for 132 kcal and ₹30, "
-        "within the 250 kcal snack cap"
+        "within the 250 kcal serving cap"
     )
     assert j.metrics.cost_per_10g_protein == 33.33
     assert j.metrics.price_inr_per_kg == 1000
@@ -105,13 +105,13 @@ def test_protein_chips_are_bridge_not_base():
 
 def test_protein_chips_too_expensive_are_rejected():
     # Same chips at INR 90 for 60 g = INR 50 per 10 g protein.
-    j = judge(label(CHIPS, price_inr=90), SNACK_CAP)
+    j = judge(label(CHIPS, price_inr=90), SERVING_CAP)
     assert j.verdict == "reject"
     assert j.reasons == ["₹50 per 10 g protein is above ₹40"]
 
 
 def test_tofu_is_base():
-    j = judge(label(TOFU), SNACK_CAP)
+    j = judge(label(TOFU), SERVING_CAP)
     assert (j.verdict, j.reasons, j.gap) == ("base", [], None)
 
 
@@ -135,7 +135,7 @@ def test_reject_on_low_protein_density():
     # Cheaper pack so cost stays under its line. 22 g at 440 kcal = 5.0 g / 100 kcal passes;
     # 21 g = 4.8 is below.
     assert verdict(CHIPS, protein_g=22, price_inr=30) == "bridge"
-    j = judge(label(CHIPS, protein_g=21, price_inr=30), SNACK_CAP)
+    j = judge(label(CHIPS, protein_g=21, price_inr=30), SERVING_CAP)
     assert j.verdict == "reject"
     assert j.reasons == ["protein 4.8 g per 100 kcal is below 5 g"]
 
@@ -147,7 +147,7 @@ def test_reject_cost_boundary():
 
 
 def test_reject_lists_every_line_hit():
-    j = judge(label(CHIPS, sugar_g=30, sodium_mg=1200), SNACK_CAP)
+    j = judge(label(CHIPS, sugar_g=30, sodium_mg=1200), SERVING_CAP)
     assert j.reasons == ["sugar 30 g is above 22.5 g", "sodium 1200 mg is above 1000 mg"]
 
 
@@ -177,19 +177,19 @@ def test_base_protein_density_line():
 def test_base_ingredient_count_line():
     five = "a, b, c, d, e"
     assert verdict(ingredients_text=five) == "base"
-    j = judge(label(ingredients_text=five + ", f"), SNACK_CAP)
+    j = judge(label(ingredients_text=five + ", f"), SERVING_CAP)
     assert j.verdict == "bridge"
     assert j.reasons == [f"6 ingredients, more than {BASE_MAX_INGREDIENTS}"]
 
 
 def test_no_ingredient_list_cannot_be_base():
-    j = judge(label(ingredients_text=""), SNACK_CAP)
+    j = judge(label(ingredients_text=""), SERVING_CAP)
     assert j.verdict == "bridge"
     assert j.reasons == ["no ingredient list, so processing can't be checked"]
 
 
 def test_one_marker_stops_base():
-    j = judge(label(ingredients_text="Soybeans, water, sucralose"), SNACK_CAP)
+    j = judge(label(ingredients_text="Soybeans, water, sucralose"), SERVING_CAP)
     assert j.reasons == ["processing markers: sucralose"]
 
 
@@ -198,19 +198,19 @@ def test_one_marker_stops_base():
 
 def test_bridge_serving_too_small_is_rejected():
     # 15 g serving of chips = 4.5 g protein < 5 g.
-    j = judge(label(CHIPS, serving_g=15), SNACK_CAP)
+    j = judge(label(CHIPS, serving_g=15), SERVING_CAP)
     assert j.verdict == "reject"
     assert j.reasons[-1] == "one 15 g serving gives 4.5 g protein, less than 5 g"
 
 
-def test_bridge_serving_over_snack_cap_is_rejected():
+def test_bridge_serving_over_cap_is_rejected():
     # 60 g serving = 264 kcal > 250.
-    j = judge(label(CHIPS, serving_g=60), SNACK_CAP)
+    j = judge(label(CHIPS, serving_g=60), SERVING_CAP)
     assert j.verdict == "reject"
-    assert j.reasons[-1] == "one 60 g serving is 264 kcal, above the 250 kcal snack cap"
+    assert j.reasons[-1] == "one 60 g serving is 264 kcal, above the 250 kcal serving cap"
 
 
-def test_snack_cap_comes_from_settings():
+def test_serving_cap_is_a_parameter():
     assert judge(label(CHIPS, serving_g=60), 300).verdict == "bridge"
 
 
@@ -271,7 +271,7 @@ def test_markers_are_whole_words_any_case():
 
 
 def test_ingredient_notes_summary():
-    j = judge(label(CHIPS), SNACK_CAP)
+    j = judge(label(CHIPS), SERVING_CAP)
     notes = ingredient_notes(label(CHIPS), j)
     assert notes.startswith(
         "Product judge: bridge (protein gap). Per 100 g: sugar 3 g, sodium 650 mg, sat fat 5 g. "

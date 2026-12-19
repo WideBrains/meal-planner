@@ -21,10 +21,9 @@ from app.importer import (
     MatchReply,
     check_extraction,
     check_matches,
+    day_fit,
     detect_source,
     find_recipe,
-    meal_budget,
-    meal_fit,
     parse_amount,
     parse_line,
     parse_page,
@@ -33,6 +32,7 @@ from app.importer import (
     phrase_key,
     recipe_from_jsonld,
     to_grams,
+    tweak_for_day,
     youtube_id,
 )
 from app.solver import MealLimits, SolverIngredient, Totals, evaluate, tweak
@@ -382,12 +382,9 @@ def test_match_returns_checked_matches(monkeypatch):
 
 # --- verdict ---------------------------------------------------------------------------------
 
-CAPS = {"breakfast": 450, "lunch": 650, "dinner": 600, "snack": 250}
-
-
-def test_meal_budget_is_kcal_share_of_daily_budget():
-    assert meal_budget(250, CAPS, "lunch") == round(250 * 650 / 1950, 2)
-    assert sum(meal_budget(250, CAPS, m) for m in CAPS) == pytest.approx(250, abs=0.02)
+# My day: 1650 kcal, 130 g, INR 280, one scoop of 140 kcal, 27 g, INR 90.
+DAY = (1650, 130, 280)
+SCOOP = (140, 27, 90)
 
 
 def serving(kcal=600.0, protein=30.0, cost=80.0) -> Totals:
@@ -397,16 +394,37 @@ def serving(kcal=600.0, protein=30.0, cost=80.0) -> Totals:
 
 
 def test_fit_at_exact_boundaries():
-    assert meal_fit(serving(650, 30, 83.33), "lunch", 650, 30, 83.33).fits
+    # 460 kcal leaves 1650 - 140 - 460 = 1050 kcal, worth 84 g at 8 g per 100 kcal; the food
+    # must bring 130 - 27 = 103 g, so the serving needs 19 g. Budget share: half of 280.
+    fit = day_fit(serving(460, 19, 140), *DAY, SCOOP)
+    assert fit.fits and (fit.rest_kcal, fit.rest_protein_g) == (1050, 84)
+
+
+def test_small_low_protein_snack_still_fits():
+    assert day_fit(serving(120, 1, 10), *DAY, SCOOP).fits  # needs 103 - 111 < 0 g
 
 
 def test_each_limit_reports_its_problem():
-    fit = meal_fit(serving(650.1, 29.9, 83.34), "lunch", 650, 30, 83.33)
-    assert not fit.fits
-    assert len(fit.problems) == 3
-    assert "over by 0.1" in fit.problems[0]
-    assert "short by 0.1" in fit.problems[1]
-    assert "₹" in fit.problems[2]
+    fit = day_fit(serving(460, 18.9, 140.01), *DAY, SCOOP)
+    assert not fit.fits and len(fit.problems) == 2
+    assert "short by 0.1 g" in fit.problems[0]
+    assert "₹" in fit.problems[1]
+    assert "whole day" in day_fit(serving(1550, 200, 10), *DAY, SCOOP).problems[0]
+
+
+def test_tweak_for_day_shrinks_a_serving_that_grams_alone_cannot_fix():
+    # 100 g paneer + 100 g rice: 615 kcal, 25 g; at that size it would need 31.4 g.
+    t = tweak_for_day([PANEER, RICE], [100, 100], *DAY, SCOOP)
+    assert t.result.totals.kcal < 615
+    assert t.feasible == day_fit(t.result.totals, *DAY, SCOOP).fits
+
+
+def test_tweak_for_day_makes_a_near_miss_fit():
+    soya = ing(4, "Soya", 345, 52, 140, "protein")  # INR 140/kg, 52 g protein
+    before = evaluate([soya, RICE], [20, 120], MealLimits(kcal_max=1e9, protein_min=0)).totals
+    assert not day_fit(before, *DAY, SCOOP).fits
+    t = tweak_for_day([soya, RICE], [20, 120], *DAY, SCOOP)
+    assert t.feasible and day_fit(t.result.totals, *DAY, SCOOP).fits
 
 
 def test_per_serving_divides_totals():

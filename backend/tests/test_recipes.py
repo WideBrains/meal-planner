@@ -8,8 +8,10 @@ import json
 from types import SimpleNamespace
 
 import pytest
+from pydantic import ValidationError
 
 from app import llm
+from app.dishes import DishReply, check_dishes
 from app.recipes import (
     CandidateRejected,
     ItemIn,
@@ -275,3 +277,45 @@ def test_write_recipe_without_key(monkeypatch):
     monkeypatch.setattr(llm, "ANTHROPIC_API_KEY", "")
     with pytest.raises(llm.LLMUnavailable):
         llm.write_recipe("lunch", PORTIONS)
+
+
+# --- dishes written for a new food (decision 0022) ----------------------------------------
+
+
+def _dish(**kw):
+    base = {
+        "name": "Tempeh stir-fry",
+        "meal_types": ["lunch"],
+        "ingredient_ids": [1, 2],
+        "steps": ["Fry the tempeh for 5 minutes.", "Add the peppers."],
+    }
+    return {**base, **kw}
+
+
+def _dish_errors(*dishes):
+    reply = DishReply.model_validate({"dishes": list(dishes)})
+    return check_dishes(reply, {1}, {1, 2, 3}, {"Old dish"})
+
+
+def test_good_dish_passes_and_times_are_not_amounts():
+    assert _dish_errors(_dish(steps=["Bake at 200C for 20 minutes.", "Serve."])) == []
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ({"name": "old DISH"}, "already used"),
+        ({"ingredient_ids": [1, 99]}, "unknown ingredient ids [99]"),
+        ({"ingredient_ids": [2, 3]}, "uses none of the new"),
+        ({"steps": ["Fry 100 g tempeh.", "Serve."]}, "remove every amount"),
+        ({"steps": ["Add 2 tbsp oil.", "Serve."]}, "remove every amount"),
+    ],
+)
+def test_bad_dishes_are_refused(change, message):
+    assert any(message in e for e in _dish_errors(_dish(**change)))
+
+
+def test_dish_shape_is_validated():
+    for change in ({"steps": ["Eat."]}, {"meal_types": ["snack"]}, {"meal_types": []}):
+        with pytest.raises(ValidationError):
+            DishReply.model_validate({"dishes": [_dish(**change)]})

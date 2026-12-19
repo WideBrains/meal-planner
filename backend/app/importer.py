@@ -5,15 +5,17 @@ How it fits: POST /import/extract in main.py detects the source, fetches it (fun
 bottom of this file), takes ingredient lines from JSON-LD or from the LLM (app/llm.py, which
 only copies text: `check_extraction` proves it), matches names to my ingredients (decision
 0016) and converts amounts to grams here. POST /import/check recomputes per-serving totals
-from the database and judges them against my limits; app/solver.py `tweak` suggests changes.
+from the database and judges whether a day can absorb them; app/solver.py `tweak` suggests changes.
 Everything except the fetch functions is pure and tested without network or database.
 Decisions: docs/decisions/0015-recipe-source-extraction.md,
            docs/decisions/0016-ingredient-matching-and-alias-cache.md,
-           docs/decisions/0017-unit-conversion-verdict-and-tweaks.md
+           docs/decisions/0017-unit-conversion-verdict-and-tweaks.md,
+           docs/decisions/0021-daily-only-limits-whole-day-planner.md (verdict against my day)
 """
 
 import html
 import json
+import math
 import re
 from html.parser import HTMLParser
 from typing import Literal
@@ -24,19 +26,23 @@ from pydantic import BaseModel, Field
 
 from app.config import (
     CATEGORY_DENSITY_G_PER_ML,
+    DAY_REST_PROTEIN_PER_100KCAL,
+    DAY_TWEAK_KCAL_SHARES,
     DENSITY_G_PER_ML,
     IMPORT_FETCH_TIMEOUT_S,
     IMPORT_MAX_LINES,
     IMPORT_MAX_PAGE_BYTES,
     IMPORT_MAX_SOURCE_CHARS,
     IMPORT_USER_AGENT,
+    MEAL_MAX_BUDGET_SHARE,
     PIECE_GRAMS,
     PINCH_G,
     SIZE_FACTOR,
     TRANSCRIPT_LANGUAGES,
     UNIT_ML,
 )
-from app.solver import Totals
+from app.menu import BridgeItem
+from app.solver import MealLimits, SolverIngredient, Totals, TweakResult, evaluate, tweak
 
 # --- sources --------------------------------------------------------------------------------
 
@@ -567,20 +573,25 @@ class ImportOut(BaseModel):
     match_error: str | None = None  # why the LLM matcher didn't run
 
 
-class MealFit(BaseModel):
-    meal_type: str
-    kcal_max: float
-    protein_min: float
-    budget_inr: float
+class DayFit(BaseModel):
+    """Can one serving be part of a day that still meets my totals?"""
+
     fits: bool
+    rest_kcal: float  # what the day's other three meals would have left
+    rest_protein_g: float  # what they would have to bring
     problems: list[str]
 
 
-def meal_budget(daily_budget: float, kcal_caps: dict[str, float], meal_type: str) -> float:
-    """The meal's share of the daily budget, by its share of the daily kcal caps (0017)."""
-    total = sum(kcal_caps.values())
-    share = kcal_caps[meal_type] / total if total else 0.25
-    return round(daily_budget * share, 2)
+# (daily kcal cap, daily protein floor, daily budget) and one scoop's (kcal, protein, INR).
+ScoopValues = tuple[float, float, float]
+
+
+def scoop_values(bridge: list[BridgeItem], grams: int) -> ScoopValues:
+    """kcal, protein and cost of the day's scoop; zeros when I have no bridge item."""
+    if not bridge:
+        return 0.0, 0.0, 0.0
+    b = bridge[0]
+    return b.kcal * grams / 100, b.protein_g * grams / 100, b.price_inr_per_kg * grams / 1000
 
 
 def per_serving(totals: Totals, servings: int) -> Totals:
@@ -597,32 +608,80 @@ def per_serving(totals: Totals, servings: int) -> Totals:
     )
 
 
-def meal_fit(
-    serving: Totals, meal_type: str, kcal_max: float, protein_min: float, budget: float
-) -> MealFit:
-    """Fits = within the kcal cap, at or above the protein floor, within the meal budget."""
+def _protein_needed(kcal: float, day_kcal: float, day_protein: float, scoop: ScoopValues) -> float:
+    """Protein a serving of `kcal` must bring so the rest of the day can still reach the floor
+    at DAY_REST_PROTEIN_PER_100KCAL."""
+    rest_kcal = day_kcal - scoop[0] - kcal
+    return day_protein - scoop[1] - rest_kcal * DAY_REST_PROTEIN_PER_100KCAL / 100
+
+
+def day_fit(
+    serving: Totals, day_kcal: float, day_protein: float, day_budget: float, scoop: ScoopValues
+) -> DayFit:
+    """Fits = the day's other meals could still bring it to my totals (decision 0021).
+
+    Approach: subtract the serving and one scoop from the day; what is left must need no more
+    than DAY_REST_PROTEIN_PER_100KCAL of protein per 100 kcal, and the serving may take at most
+    MEAL_MAX_BUDGET_SHARE of the day's budget. Rejected: a kcal cap and protein floor per meal
+    (0017), which refused a small low-protein snack that a good day easily absorbs.
+    """
+    rest_kcal = day_kcal - scoop[0] - serving.kcal
+    rest_protein = max(0.0, day_protein - scoop[1] - serving.protein_g)
     problems = []
-    if serving.kcal > kcal_max:
-        problems.append(
-            f"{serving.kcal:g} kcal, cap {kcal_max:g} (over by {serving.kcal - kcal_max:.1f})"
-        )
-    if serving.protein_g < protein_min:
-        gap = protein_min - serving.protein_g
-        problems.append(
-            f"{serving.protein_g:g} g protein, need {protein_min:g} (short by {gap:.1f})"
-        )
+    if rest_kcal < 0:
+        problems.append(f"{serving.kcal:g} kcal is more than a whole day allows")
+    else:
+        gap = _protein_needed(serving.kcal, day_kcal, day_protein, scoop) - serving.protein_g
+        if gap > 1e-6:
+            problems.append(
+                f"too little protein for its calories: the other meals would need "
+                f"{rest_protein:.0f} g from {rest_kcal:.0f} kcal (short by {gap:.1f} g)"
+            )
+    budget = day_budget * MEAL_MAX_BUDGET_SHARE
     if serving.cost_inr > budget:
         problems.append(
-            f"₹{serving.cost_inr:g}, budget ₹{budget:g} (over by ₹{serving.cost_inr - budget:.2f})"
+            f"₹{serving.cost_inr:g} is over half the day's budget, ₹{budget:g} "
+            f"(over by ₹{serving.cost_inr - budget:.2f})"
         )
-    return MealFit(
-        meal_type=meal_type,
-        kcal_max=kcal_max,
-        protein_min=protein_min,
-        budget_inr=budget,
+    return DayFit(
         fits=not problems,
+        rest_kcal=round(rest_kcal, 1),
+        rest_protein_g=round(rest_protein, 1),
         problems=problems,
     )
+
+
+def tweak_for_day(
+    ingredients: list[SolverIngredient],
+    grams: list[int],
+    day_kcal: float,
+    day_protein: float,
+    day_budget: float,
+    scoop: ScoopValues,
+) -> TweakResult:
+    """The smallest gram changes that make a serving fit my day.
+
+    How much protein a serving needs depends on its own kcal, which `tweak` can't express, so
+    this asks for a few kcal sizes (full, then smaller) and returns the first that works, or the
+    closest fit at full size.
+    """
+    now = evaluate(ingredients, grams, MealLimits(kcal_max=1e9, protein_min=0)).totals.kcal
+    cap = min(now, day_kcal - scoop[0])
+    first = None
+    for share in DAY_TWEAK_KCAL_SHARES:
+        kcal = max(cap * share, 1)
+        limits = MealLimits(
+            kcal_max=kcal,
+            # Rounded up to 0.1 so the message reads cleanly and the result still fits.
+            protein_min=max(
+                0.0, math.ceil(_protein_needed(kcal, day_kcal, day_protein, scoop) * 10) / 10
+            ),
+        )
+        result = tweak(ingredients, grams, limits, max_cost=day_budget * MEAL_MAX_BUDGET_SHARE)
+        if result.feasible:
+            return result
+        first = first or result
+    return first
 
 
 # --- network (not unit-tested) --------------------------------------------------------------

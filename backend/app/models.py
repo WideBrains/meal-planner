@@ -8,6 +8,7 @@ Category column: docs/decisions/0007-ingredient-category.md
 Recipes: docs/decisions/0008-recipe-storage.md
 Menu history, daily limits: docs/decisions/0012-menu-history-and-daily-limits.md
 Ingredient aliases (recipe import): docs/decisions/0016-ingredient-matching-and-alias-cache.md
+Dish book, food preferences: docs/decisions/0022-dish-book-and-bridges.md
 """
 
 from datetime import UTC, date, datetime
@@ -152,3 +153,46 @@ class IngredientAlias(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(UTC)
     )
+
+
+class DishIdea(Base):
+    """One dish of the dish book: which foods and how to cook them, no grams (decision 0022).
+
+    The planner sets the grams for each day and saves the result as a Recipe. Ingredient ids are
+    JSON: always read and written whole. `rating` is mine: more | normal | less | never.
+    """
+
+    __tablename__ = "dish_ideas"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(120), unique=True)
+    meal_types: Mapped[str] = mapped_column(String(40))  # ";"-separated
+    ingredient_ids: Mapped[list] = mapped_column(JSON)
+    steps: Mapped[list] = mapped_column(JSON)
+    rating: Mapped[str] = mapped_column(String(10), default="normal")
+
+
+class PlannedDish(Base):
+    """Which dish a planned recipe came from. A table, not a column on `recipes`, because there
+    are no migrations (0001): existing databases only need the new tables."""
+
+    __tablename__ = "planned_dishes"
+
+    recipe_id: Mapped[int] = mapped_column(ForeignKey("recipes.id"), primary_key=True)
+    dish_id: Mapped[int] = mapped_column(ForeignKey("dish_ideas.id"), index=True)
+
+
+class FoodPref(Base):
+    """What I decided about an ingredient, beyond its nutrition (decision 0022).
+
+    No row = normal rating, no fixed serving, and dishes still to be written for it.
+    """
+
+    __tablename__ = "food_prefs"
+
+    ingredient_id: Mapped[int] = mapped_column(ForeignKey("ingredients.id"), primary_key=True)
+    # Grams of one serving on the pack; the planner then uses whole servings only.
+    serving_g: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    rating: Mapped[str] = mapped_column(String(10), default="normal")
+    # True once the dish book covers it, so the LLM is asked once per food.
+    dishes_done: Mapped[bool] = mapped_column(Boolean, default=False)

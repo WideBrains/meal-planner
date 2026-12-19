@@ -10,16 +10,21 @@ flags and an explanation for a verdict already computed in code (app/products.py
 Phase 6: `extract_recipe` copies ingredient lines out of recipe text (amounts as text, parsed
 in app/importer.py) and `match_ingredients` maps names to my ingredient ids.
 Phase 7: `summarize_insights` rewords computed insights; it may only repeat their numbers.
+Dish book: `write_dishes` writes dishes for foods I add (checked by app/dishes.py).
 Decisions: docs/decisions/0009-recipe-prompt-design.md, 0010-llm-failure-handling.md,
            0014-label-reading-and-product-storage.md,
            0015-recipe-source-extraction.md, 0016-ingredient-matching-and-alias-cache.md,
-           0018-insights.md
+           0018-insights.md, 0022-dish-book-and-bridges.md
 """
 
 import anthropic
 
 from app.config import (
     ANTHROPIC_API_KEY,
+    DISH_EFFORT,
+    DISH_MAX_TOKENS,
+    DISH_TIMEOUT_S,
+    DISHES_PER_FOOD,
     EXTRACT_MAX_TOKENS,
     INSIGHTS_SUMMARY_MAX_TOKENS,
     LABEL_EFFORT,
@@ -33,6 +38,7 @@ from app.config import (
     RECIPE_EFFORT,
     RECIPE_MAX_TOKENS,
 )
+from app.dishes import DishReply, DishText, check_dishes
 from app.importer import (
     ExtractedRecipe,
     Match,
@@ -48,6 +54,7 @@ from app.products import (
     parse_json_reply,
 )
 from app.prompts import (
+    DISH_SYSTEM,
     EXTRACT_SYSTEM,
     INSIGHTS_SYSTEM,
     LABEL_SYSTEM,
@@ -55,6 +62,7 @@ from app.prompts import (
     MATCH_SYSTEM,
     PRODUCT_SYSTEM,
     RECIPE_SYSTEM,
+    dishes_user_prompt,
     extract_user_prompt,
     insights_user_prompt,
     match_user_prompt,
@@ -357,19 +365,31 @@ MATCH_SCHEMA = {
 }
 
 
-def _ask(messages: list, system: str, schema: dict, max_tokens: int, what: str, parse, check):
+def _ask(
+    messages: list,
+    system: str,
+    schema: dict,
+    max_tokens: int,
+    what: str,
+    parse,
+    check,
+    model: str = MODEL_EXTRACTION,
+    effort: str | None = None,
+    timeout: float = LLM_TIMEOUT_S,
+    retries: int = 2,  # the SDK's own default, for network errors
+):
     """The shared loop: call, parse with pydantic, check, one corrective round (0010)."""
-    client = _client()
+    client = _client().with_options(timeout=timeout, max_retries=retries)
     errors: list[str] = []
     for _ in range(1 + LLM_FIX_RETRIES):
         resp = _call(
             client,
             messages,
-            model=MODEL_EXTRACTION,
+            model=model,
             system=system,
             schema=schema,
             max_tokens=max_tokens,
-            effort=None,
+            effort=effort,
         )
         _stop_errors(resp, what)
         raw = next((b.text for b in resp.content if b.type == "text"), "")
@@ -453,3 +473,56 @@ def summarize_insights(facts_json: str) -> str:
         lambda r: check_summary(r, prompt),
     )
     return reply.summary
+
+
+# --- dish book (decision 0022) ------------------------------------------------------------
+
+DISHES_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "dishes": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string"},
+                    "meal_types": {
+                        "type": "array",
+                        "items": {"type": "string", "enum": ["breakfast", "lunch", "dinner"]},
+                    },
+                    "ingredient_ids": {"type": "array", "items": {"type": "integer"}},
+                    "steps": {"type": "array", "items": {"type": "string"}},
+                },
+                "required": ["name", "meal_types", "ingredient_ids", "steps"],
+                "additionalProperties": False,
+            },
+        }
+    },
+    "required": ["dishes"],
+    "additionalProperties": False,
+}
+
+
+def write_dishes(new: list[dict], foods: list[dict], taken: list[str]) -> list[DishText]:
+    """Dishes for foods I just added, from my own food list; no amounts (decision 0022).
+
+    Approach: ideation model, one call for all new foods, structured output, then
+    `check_dishes` with one corrective round. `foods` items have id, name and category.
+    Rejected: asking for a dish each time a menu is planned (cost, waiting, and a menu that
+    fails when the API does).
+    """
+    valid = {i["id"] for i in foods}
+    reply = _ask(
+        [{"role": "user", "content": dishes_user_prompt(new, foods, taken, DISHES_PER_FOOD)}],
+        DISH_SYSTEM,
+        DISHES_SCHEMA,
+        DISH_MAX_TOKENS,
+        "write dishes",
+        lambda raw: parse_json_reply(raw, DishReply),
+        lambda r: check_dishes(r, {i["id"] for i in new}, valid, set(taken)),
+        model=MODEL_IDEATION,
+        effort=DISH_EFFORT,
+        timeout=DISH_TIMEOUT_S,
+        retries=0,
+    )
+    return reply.dishes

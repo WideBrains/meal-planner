@@ -9,7 +9,7 @@ Decisions: docs/decisions/0009-recipe-prompt-design.md, 0014-label-reading-and-p
            0018-insights.md
 """
 
-from app.config import RECIPE_MAX_STEPS, RECIPE_MIN_STEPS
+from app.config import DISH_MAX_STEPS, DISH_MIN_STEPS, RECIPE_MAX_STEPS, RECIPE_MIN_STEPS
 
 RECIPE_SYSTEM = "\n".join(
     [
@@ -41,7 +41,7 @@ RECIPE_SYSTEM = "\n".join(
         "times, temperatures and whistles freely. Never write calories or macros.",
         # Diet: the app is vegetarian only (CLAUDE.md); belt and braces in case an ingredient
         # name is ambiguous.
-        "The dish must be vegetarian: no meat, fish or egg.",
+        "The dish must be vegetarian: no meat or fish. Use eggs only if they are listed.",
         # Shape: bounds match the pydantic checks so a valid answer is never rejected for
         # length; short imperative steps read well on a phone.
         f"Write {RECIPE_MIN_STEPS} to {RECIPE_MAX_STEPS} short steps, one action each, in "
@@ -211,6 +211,47 @@ def match_user_prompt(phrases: list[str], ingredients: list[dict]) -> str:
     db = "\n".join(f"{i['id']}: {i['name']} ({i['category']})" for i in ingredients)
     asked = "\n".join(f"- {p}" for p in phrases)
     return f"Database ingredients:\n{db}\n\nPhrases to match:\n{asked}"
+
+
+# --- dishes for new ingredients (decision 0022) ------------------------------------------
+
+DISH_SYSTEM = "\n".join(
+    [
+        "You write dishes for one person's weekly meal plan, using foods from their list.",
+        # Variety is the whole point: the person is bored of the same curry with another bean.
+        "Make the dishes for each new ingredient genuinely different from each other in form and "
+        "cuisine: bowls, wraps, salads, soups, stir-fries, pancakes, bakes, curries. They do not "
+        "need to be Indian, and most should have no roti, rice or other grain.",
+        # High protein, low calorie: code sets grams, but the ingredient choice decides what fits.
+        "Keep them high in protein and light: one main protein food, two to four vegetables, at "
+        "most one grain and one small source of fat.",
+        # A yogurt soup alone can't carry a lunch; without this the model wrote several.
+        "Every lunch and dinner needs a main protein food: tofu, paneer, soya, eggs, beans or dal. "
+        "If the new ingredient is not one, pair it with one.",
+        "They must be real dishes a home cook would recognise and enjoy, quick enough for a "
+        "weekday. Vegetarian: no meat or fish; eggs are fine when listed.",
+        # Closed list: code rejects any id that isn't in it.
+        "Use only ids from the food list. Spices, herbs, lemon, vinegar, soy sauce and water may "
+        "appear in the steps without being listed.",
+        # Numbers come from the planner, per day.
+        "Never write an amount: no grams, ml, cups, spoons, calories or macros. Times and "
+        "temperatures are fine.",
+        f"Give {DISH_MIN_STEPS} to {DISH_MAX_STEPS} short steps, including soaking or boiling "
+        "when the food needs it, and a plain name of at most seven words.",
+        "Mark each dish as breakfast, lunch, dinner, or several of them. At least one dish per "
+        "new ingredient should suit breakfast when that makes sense.",
+    ]
+)
+
+
+def dishes_user_prompt(new: list[dict], foods: list[dict], taken: list[str], per_food: int) -> str:
+    """The closed food list, which of them are new, and names already used."""
+    listed = "\n".join(f"{i['id']}: {i['name']} ({i['category']})" for i in foods)
+    wanted = "\n".join(f"- {i['id']}: {i['name']}" for i in new)
+    return (
+        f"Foods:\n{listed}\n\nWrite {per_food} dishes for each of these new ingredients:\n"
+        f"{wanted}\n\nNames already used:\n" + "\n".join(f"- {n}" for n in taken)
+    )
 
 
 # --- Phase 7: insights summary (decision 0018) --------------------------------------------

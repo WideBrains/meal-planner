@@ -1,11 +1,19 @@
 # Glossary
 - base: staple ingredient that carries protein/carbs/veg (paneer, dal, oats, vegetables)
-- bridge: packaged or supplemental item that closes a nutrition gap (protein chips, whey)
+- bridge: something added to a day only when its meals fall short: whey, a hung curd bowl or a
+  packaged product. Not a meal (decision 0022)
+- dish book: every dish the planner may pick: name, foods and steps, no grams (decision 0022)
+- rating: More, Less or Never on a dish or a food; Never removes it until I bring it back
+- aim / floor: the planner must reach the floor (130 g protein) and tries for the aim (150 g)
+- dense base: a protein food with at least 9.5 g protein per 100 kcal (soya, tofu, low-fat paneer)
+- serving: a fixed helping I enter for a food; the planner uses whole servings only
+- product fit: whether my day can absorb a product, tried on 10 random days
 - flavour: oil, spices, aromatics. Small quantities, usually capped
 - solver: code that picks gram quantities so a meal meets its limits
 - constraint: a hard limit (kcal max, protein min, fibre min, cost max)
 - basis: the state a macro value refers to (raw/dry weight, per 100 g)
-- settings: the single row of my limits: kcal cap and protein floor per meal type, daily budget (INR)
+- settings: the single row of my limits: daily kcal cap, daily protein floor, daily budget (INR).
+  Its per-meal columns are unused (decision 0021)
 - seed: loading data/ingredients_seed.csv into the DB; upserts by name, safe to re-run
 - meal tags: which meals an ingredient may appear in (breakfast, lunch, dinner, snack)
 - kcal warning: shown when stated kcal is more than 15% away from 4P + 4C + 9F (Atwater
@@ -21,7 +29,8 @@
 - candidate: one feasible meal from the generator: ingredients with exact grams, totals, cost
 - combo: the set of non-fat ingredient ids in a meal; used to skip repeats and `exclude` lists
 - exclude: combos not to suggest again (recent history); fat ids in them are ignored
-- gram bounds: min/max raw grams for an ingredient in a meal; defaults per category in config
+- gram bounds: min / usual / max raw grams for a food in one dish; per food in `PORTION_GRAMS`,
+  else per category
 - infeasible: no gram choice meets every limit within the bounds
 - elastic re-solve / slack: after an infeasible solve, limits get a "slack" amount they may be
   missed by; minimising slack gives the closest fit and how far off each limit is
@@ -40,28 +49,25 @@
 - structured outputs: API feature that forces the reply to match a JSON schema
 - effort: API setting for how much the model reasons; recipes use `low`
 - snapshot totals: totals stored with a recipe when saved; not updated if ingredients change
-- weekly menu: 7 days x 4 meals of saved recipes, planned by one integer program under my
-  rules (decision 0011)
+- weekly menu: Monday to Saturday, three meals a day; each day's grams are planned together
 - menu_history: the table of planned meals (date, meal type, recipe, locked); the current week
   and the history are the same rows (decision 0012)
 - daily limits: `daily_protein_min` (floor) and `daily_kcal_max` (cap) in settings; the
-  weekly budget is 7 x `daily_budget_inr`
+  weekly budget is 6 x `daily_budget_inr`
 - main protein source: the recipe's protein-category ingredient giving the most protein grams;
   must differ between the same meal type on consecutive days
-- 14-day rule: a recipe used on day d may be used again from day d + 14
+- 14-day rule: a dish comes back from day d + 14; from d + 7 if a meal has nothing else left
 - shortfall: grams of protein a day is below the daily floor after the menu is planned
-- bridge suggestion: grams of a bridge item (e.g. whey) that close a day's shortfall, rounded
-  up to 5 g, within the day's kcal cap and the week's remaining budget
+- scoop: 36 g of whey, at most one a day
 - lock: keep a planned meal when the week is regenerated
-- swap: replace one meal, keeping every other meal of the week and every rule
-- pool top-up: when a meal type has too few usable recipes, the solver generates meals and
-  saves them as recipes with no steps ("no steps yet")
-- shopping step: weekly grams per ingredient are rounded up to this (default 50 g); cost is
+- swap: replace one meal; that day's other dishes may shift grams, other days don't change
+- planned dish: a dish with its grams for one day, saved as a recipe; deleted once no week uses it
+- shopping step: weekly grams per ingredient are rounded up to this (default 50 g, or a whole serving); cost is
   for the rounded amount
 - product judge: scores a packaged product from its label in code: base, bridge or reject
   (decision 0013)
 - verdict: base (protein-dense, minimally processed), bridge (processed but cheaply closes the
-  protein gap within the snack kcal cap), reject (hits a reject line, or can't work as either)
+  protein gap within the serving kcal cap), reject (hits a reject line, or can't work as either)
 - reject line / base line: per-100 g cutoffs in config.py; a value exactly on a line passes
 - processing markers: words in the ingredient list (maltodextrin, palm oil, INS 621...) that
   mean "not minimally processed"; matched in code, case-insensitive, whole words
@@ -85,9 +91,10 @@
   per-category fallback that adds a warning
 - piece weight: grams per counted item (an onion, a garlic clove, an inch of ginger); no
   entry means I type the grams
-- meal budget: a meal's share of the daily budget, by its share of the daily kcal caps
+- day fit: an imported serving fits if the day's other meals could still reach my totals at 8 g
+  protein per 100 kcal, and it costs at most half the day's budget
 - tweak: the smallest relative change to an imported recipe's per-serving grams (each kept
-  within 50-150 %) that fits a meal's kcal cap, protein floor and budget
+  within 50-150 %) that makes it fit my day
 - incomplete verdict: a check where some lines had no ingredient or grams and were left out
 - insights: per meal type figures over planned meals in a window (one week, or the 4 weeks
   ending with it), recomputed from recipe items at current prices (decision 0018)
@@ -96,10 +103,10 @@
   is "other ingredients" in the protein breakdown
 - INR per g protein: cost / protein grams; for one ingredient, price per kg / (protein per
   100 g x 10)
-- complete day: a day with all four meals planned; only these get daily kcal, protein and
+- complete day: a day with all three meals planned; only these get daily kcal, protein and
   budget checks
-- missed limit: a meal over its kcal cap or under its protein floor, or a complete day over
-  the daily kcal cap or budget or under the daily protein floor, against current settings
+- missed limit: a complete day over the daily kcal cap or budget, or under the protein floor with
+  its bridges counted
 - insights summary: optional LLM paragraph; every number in it must appear in the facts it
   was given, or it is refused
 - app token: the shared secret (`APP_TOKEN` on the backend) the frontend sends as
@@ -115,3 +122,7 @@
   calls
 - cold start: the 30-60 s wait on the first request after Render's free service went to sleep
 - Neon: hosted Postgres the deployed backend uses via `DATABASE_URL`
+- food colour: the colour of a main protein on every screen; set by name in `foods.js` (decision 0023)
+- top up: the app's word for a bridge: whey, hung curd or a packaged product added to a day
+- shop amount: grams rounded up to 50 g or a whole serving; the weekly budget counts these (decision 0024)
+- keep: the app's word for a locked meal: replanning leaves it alone

@@ -1,7 +1,8 @@
 # 0012: menu_history table, daily limits in settings, auto-generated recipes without steps
 
 Date: 2026-12-05
-Status: accepted
+Status: accepted (storage stands; pool top-up and the bridge choice replaced by 0021,
+then 0022; bridges are now stored as rows)
 
 ## Context
 The menu needs a current week, lock flags and a history for the 14-day no-repeat rule.

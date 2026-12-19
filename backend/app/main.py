@@ -15,13 +15,18 @@ Phase 6: recipe import. /import endpoints read a blog, YouTube video or pasted c
 convert amounts to grams in code, and judge one serving against my limits and budget.
 Phase 7: insights. /insights recomputes planned meals in a window (app/insights.py) and can
 ask the LLM for a summary that may only repeat those numbers.
+Dish book (0022): the week (Monday to Saturday) is planned by app/planner.py from the dish
+book; /dishes lists and rates dishes, /ingredients/{id}/pref holds serving size and rating, and
+/products/{id}/fit says what a product would replace. No route uses the per-meal columns.
 Phase 8: deploy. Every route except /health needs the shared token (`_require_token`), CORS is
 limited to CORS_ORIGINS, and the LLM routes share a rate limit (`_llm_rate_limit`).
 Decisions: docs/decisions/0001-backend-stack-and-db.md,
            docs/decisions/0004-kcal-consistency-warning.md,
            docs/decisions/0006-solver-formulation.md,
            docs/decisions/0008-recipe-storage.md, 0010-llm-failure-handling.md,
-           docs/decisions/0011-weekly-menu-milp.md, 0012-menu-history-and-daily-limits.md,
+           docs/decisions/0012-menu-history-and-daily-limits.md,
+           docs/decisions/0021-daily-only-limits-whole-day-planner.md,
+           docs/decisions/0022-dish-book-and-bridges.md,
            docs/decisions/0013-product-scoring-rules.md, 0014-label-reading-and-product-storage.md,
            docs/decisions/0015-recipe-source-extraction.md,
            0016-ingredient-matching-and-alias-cache.md, 0017-unit-conversion-verdict-and-tweaks.md,
@@ -32,8 +37,9 @@ import hmac
 import math
 import time
 from collections import deque
+from collections.abc import Callable
 from contextlib import asynccontextmanager
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
@@ -45,38 +51,41 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.config import (
     APP_TOKEN,
-    BRIDGE_ROUND_G,
-    CATEGORY_GRAMS,
+    BRIDGE_MAX_G,
+    BRIDGE_MAX_SERVING_KCAL,
+    BRIDGE_MEAL,
     CORS_ORIGINS,
+    DAILY_PROTEIN_AIM,
     DATABASE_URL,
+    DISH_FOODS_PER_CALL,
+    FIT_DAYS,
     IMPORT_MAX_LINES,
     IMPORT_MAX_SOURCE_CHARS,
     INSIGHTS_WEEKS,
     LABEL_IMAGE_MAX_BYTES,
     LLM_RATE_PER_DAY,
     LLM_RATE_PER_HOUR,
-    MEAL_TAGS,
-    MENU_GENERATE_OBJECTIVE,
-    MENU_MIN_POOL,
-    MENU_MIN_PROTEINS,
+    MAIN_MEALS,
+    MEAL_KCAL_SHARE,
+    RATING_WEIGHT,
     SHOPPING_ROUND_G,
     SOLVER_DEFAULT_N,
+    WEEK_DAYS,
 )
 from app.db import get_db, init_db
 from app.importer import (
     Amount,
+    DayFit,
     FetchFailed,
     ImportLine,
     ImportOut,
     ImportRefused,
-    MealFit,
     basis_warnings,
     cap_source,
+    day_fit,
     detect_source,
     fetch_html,
     find_recipe,
-    meal_budget,
-    meal_fit,
     parse_amount,
     parse_line,
     parse_page,
@@ -84,7 +93,9 @@ from app.importer import (
     per_serving,
     phrase_key,
     recipe_from_jsonld,
+    scoop_values,
     to_grams,
+    tweak_for_day,
     youtube_details,
     youtube_id,
     youtube_transcript,
@@ -106,32 +117,51 @@ from app.llm import (
     match_ingredients,
     read_label,
     summarize_insights,
+    write_dishes,
     write_recipe,
 )
 from app.menu import (
     REPEAT_DAYS,
     BridgeItem,
-    BridgeSuggestion,
     DailyLimits,
     MenuInfeasible,
     MenuRecipe,
     Slot,
-    bridge_suggestions,
+    buy_instead,
     check_menu,
     day_totals,
     main_protein,
     pick_bridge,
-    plan_week,
     shopping_list,
     week_dates,
+    week_start,
 )
 from app.models import (
+    DishIdea,
+    FoodPref,
     Ingredient,
     IngredientAlias,
     MenuHistory,
+    PlannedDish,
     Recipe,
     RecipeItem,
     Settings,
+)
+from app.planner import (
+    Bridge,
+    DayPlan,
+    Idea,
+    Meal,
+    Plan,
+    bridge_for,
+    fit_product,
+    is_bridge,
+    is_egg,
+    meal_items,
+    plan_days,
+    plan_to_budget,
+    portion_for,
+    unit_for,
 )
 from app.products import (
     Judgement,
@@ -165,7 +195,6 @@ from app.solver import (
     TweakResult,
     evaluate,
     generate_candidates,
-    tweak,
 )
 from app.validation import IngredientIn, IngredientOut, MealTag, parse_csv, to_out
 
@@ -304,9 +333,47 @@ def delete_ingredient(ingredient_id: int, db: Db):
     # Remembered import matches point at it (decision 0016); they'd match nothing now.
     for alias in db.scalars(select(IngredientAlias).where(IngredientAlias.ingredient_id == ing.id)):
         db.delete(alias)
+    # Its dishes can't be cooked without it; its preferences mean nothing (decision 0022).
+    for dish in db.scalars(select(DishIdea)).all():
+        if ing.id in dish.ingredient_ids:
+            for link in db.scalars(select(PlannedDish).where(PlannedDish.dish_id == dish.id)):
+                db.delete(link)
+            db.flush()
+            db.delete(dish)
+    if (pref := db.get(FoodPref, ing.id)) is not None:
+        db.delete(pref)
+    db.flush()
     db.delete(ing)
     db.commit()
     return Response(status_code=204)
+
+
+Rating = Literal[tuple(RATING_WEIGHT)]
+
+
+class PrefBody(BaseModel):
+    """My preferences for one food. serving_g null = no fixed serving."""
+
+    serving_g: int | None = Field(default=None, ge=1, le=1000)
+    rating: Rating = "normal"
+
+
+@app.get("/ingredients/{ingredient_id}/pref", response_model=PrefBody)
+def get_pref(ingredient_id: int, db: Db):
+    _get_or_404(db, ingredient_id)
+    pref = db.get(FoodPref, ingredient_id)
+    return PrefBody(serving_g=pref.serving_g, rating=pref.rating) if pref else PrefBody()
+
+
+@app.put("/ingredients/{ingredient_id}/pref", response_model=PrefBody)
+def set_pref(ingredient_id: int, body: PrefBody, db: Db):
+    _get_or_404(db, ingredient_id)
+    pref = db.get(FoodPref, ingredient_id)
+    if pref is None:
+        db.add(pref := FoodPref(ingredient_id=ingredient_id))
+    pref.serving_g, pref.rating = body.serving_g, body.rating
+    db.commit()
+    return body
 
 
 @app.post("/ingredients/import")
@@ -336,7 +403,8 @@ async def import_ingredients(request: Request, db: Db) -> dict:
 
 
 class SolveRequest(BaseModel):
-    """Limits left out (null) come from my settings row for that meal type."""
+    """kcal_max left out (null) = the meal's usual share of my day (MEAL_KCAL_SHARE), a starting
+    point rather than a rule; protein_min left out = no floor (decision 0021)."""
 
     meal_type: MealTag
     n: int = Field(default=SOLVER_DEFAULT_N, ge=1, le=20)
@@ -359,7 +427,13 @@ def _get_settings(db: Session) -> Settings:
 
 
 def _solver_ingredients(db: Session) -> list[SolverIngredient]:
-    """Every ingredient as the solver sees it, gram bounds from the category defaults."""
+    """Every ingredient as the solver and planner see it, with its gram range per dish."""
+    servings = {p.ingredient_id: p.serving_g for p in db.scalars(select(FoodPref))}
+
+    def portion(i: Ingredient) -> dict:
+        low, usual, high = portion_for(i.name, i.category, i.kcal, i.protein_g, servings.get(i.id))
+        return {"min_g": low, "usual_g": usual, "max_g": high}
+
     return [
         SolverIngredient(
             id=i.id,
@@ -373,8 +447,7 @@ def _solver_ingredients(db: Session) -> list[SolverIngredient]:
             fat_g=i.fat_g,
             fibre_g=i.fibre_g,
             price_inr_per_kg=i.price_inr_per_kg,
-            min_g=CATEGORY_GRAMS[i.category][0],
-            max_g=CATEGORY_GRAMS[i.category][1],
+            **portion(i),
         )
         for i in db.scalars(select(Ingredient))
     ]
@@ -384,10 +457,8 @@ def _solver_ingredients(db: Session) -> list[SolverIngredient]:
 def solve_meal(body: SolveRequest, db: Db):
     settings = _get_settings(db)
     limits = MealLimits(
-        kcal_max=body.kcal_max or getattr(settings, f"{body.meal_type}_kcal_max"),
-        protein_min=body.protein_min
-        if body.protein_min is not None
-        else getattr(settings, f"{body.meal_type}_protein_min"),
+        kcal_max=body.kcal_max or settings.daily_kcal_max * MEAL_KCAL_SHARE[body.meal_type],
+        protein_min=body.protein_min or 0,
         fibre_min=body.fibre_min,
         carbs_max=body.carbs_max,
     )
@@ -410,14 +481,11 @@ def solve_meal(body: SolveRequest, db: Db):
 
 
 def _verify(db: Session, body: CandidateIn) -> SolveResult:
-    """Recompute the candidate from the DB and check it against my current settings (422)."""
+    """Recompute the candidate from the DB; it may use at most a whole day's kcal (422)."""
     settings = db.scalar(select(Settings))
     if settings is None:
         raise HTTPException(409, "No settings row yet: run `python -m app.seed`")
-    limits = MealLimits(
-        kcal_max=getattr(settings, f"{body.meal_type}_kcal_max"),
-        protein_min=getattr(settings, f"{body.meal_type}_protein_min"),
-    )
+    limits = MealLimits(kcal_max=settings.daily_kcal_max, protein_min=0)
     ids = [i.id for i in body.items]
     by_id = {i.id: i for i in db.scalars(select(Ingredient).where(Ingredient.id.in_(ids)))}
     try:
@@ -519,6 +587,8 @@ def save_recipe(body: RecipeSave, db: Db):
 
 @app.get("/recipes", response_model=list[RecipeSummary])
 def list_recipes(db: Db, meal_type: MealTag | None = None):
+    # Only recipes I saved: the weekly plan's copies of dishes live on the Menu and Dishes pages.
+    planned = {p.recipe_id for p in db.scalars(select(PlannedDish))}
     query = select(Recipe).order_by(Recipe.created_at.desc())
     if meal_type is not None:
         query = query.where(Recipe.meal_type == meal_type)
@@ -531,6 +601,7 @@ def list_recipes(db: Db, meal_type: MealTag | None = None):
             totals=_recipe_totals(r),
         )
         for r in db.scalars(query)
+        if r.steps and r.id not in planned
     ]
 
 
@@ -542,19 +613,23 @@ def get_recipe(recipe_id: int, db: Db):
     return _recipe_out(recipe)
 
 
-# --- weekly menu (Phase 4) ----------------------------------------------------------------
+# --- weekly menu (Phase 4, rebuilt in decision 0022) -----------------------------------------
 
 
 class MenuRequest(BaseModel):
+    """`start`: any day of the week to plan (moved to its Monday). `today`: the phone's date, so
+    days already eaten aren't replanned; left out = plan all six days."""
+
     start: date
-    # Fixed seed = same menu every time (debugging); null = fresh random variety.
+    today: date | None = None
+    # Fixed seed = same menu every time (tests, debugging); null = fresh.
     seed: int | None = None
 
 
 class SlotRequest(BaseModel):
     start: date
     date: date
-    meal_type: MealTag
+    meal_type: Literal[MAIN_MEALS]
 
 
 class LockRequest(SlotRequest):
@@ -563,6 +638,21 @@ class LockRequest(SlotRequest):
 
 class SwapRequest(SlotRequest):
     seed: int | None = None
+
+
+class RateRequest(BaseModel):
+    rating: Rating
+
+
+class UseRequest(MenuRequest):
+    ingredient_id: int
+
+
+class MealItem(BaseModel):
+    id: int
+    name: str
+    category: str
+    grams: int
 
 
 class MealOut(BaseModel):
@@ -574,37 +664,47 @@ class MealOut(BaseModel):
     cost_inr: float
     main_protein: str | None
     locked: bool
-    has_steps: bool
+    dish_id: int | None  # None for a recipe I saved myself
+    rating: str | None
+    items: list[MealItem]  # so a page can show the main grams and link to each food
+
+
+class BridgeOut(BaseModel):
+    id: int
+    name: str
+    grams: int
 
 
 class DayOut(BaseModel):
     date: date
-    meals: list[MealOut]
+    meals: list[MealOut]  # breakfast, lunch, dinner
+    bridges: list[BridgeOut]  # what tops the day up; already in the totals
     kcal: float
     protein_g: float
     cost_inr: float
-    protein_short_g: float  # 0 when the day meets the floor
-    bridge: BridgeSuggestion | None = None
-    bridge_note: str | None = None  # why no bridge was suggested for a short day
+    protein_short_g: float  # below the floor; 0 when the day meets it
 
 
 class MenuOut(BaseModel):
     start: date
     days: list[DayOut]  # only days that have meals; empty before the first generate
     daily_protein_min: float
+    daily_protein_aim: float
     daily_kcal_max: float
     weekly_budget_inr: float
-    cost_inr: float  # meals + suggested bridge items
+    cost_inr: float
     rule_errors: list[str]  # stored menu re-checked on read (recipes may have changed)
+    notes: list[str] = []  # e.g. new dishes written, or why they couldn't be
 
 
 class ShoppingItem(BaseModel):
     id: int
     name: str
+    category: str
     grams_needed: int
     grams_to_buy: int
     cost_inr: float
-    bridge: bool  # appears only because of a bridge suggestion
+    bridge: bool  # needed only for bridges
 
 
 class ShoppingOut(BaseModel):
@@ -618,11 +718,12 @@ class ShoppingOut(BaseModel):
 
 def _limits(settings: Settings) -> tuple[DailyLimits, float]:
     limits = DailyLimits(protein_min=settings.daily_protein_min, kcal_max=settings.daily_kcal_max)
-    return limits, 7 * settings.daily_budget_inr
+    return limits, WEEK_DAYS * settings.daily_budget_inr
 
 
 def _menu_recipes(db: Session) -> list[MenuRecipe]:
     query = select(Recipe).options(selectinload(Recipe.items).selectinload(RecipeItem.ingredient))
+    dish_of = {p.recipe_id: p.dish_id for p in db.scalars(select(PlannedDish))}
     return [
         MenuRecipe(
             id=r.id,
@@ -638,13 +739,14 @@ def _menu_recipes(db: Session) -> list[MenuRecipe]:
                 ]
             ),
             items=[(it.ingredient_id, it.grams) for it in r.items],
+            dish_id=dish_of.get(r.id),
         )
         for r in db.scalars(query)
     ]
 
 
 def _week_rows(db: Session, start: date) -> dict[Slot, MenuHistory]:
-    end = start + timedelta(days=6)
+    end = start + timedelta(days=WEEK_DAYS - 1)
     rows = db.scalars(select(MenuHistory).where(MenuHistory.date.between(start, end)))
     return {(r.date, r.meal_type): r for r in rows}
 
@@ -652,134 +754,290 @@ def _week_rows(db: Session, start: date) -> dict[Slot, MenuHistory]:
 def _history(db: Session, start: date) -> dict[Slot, int]:
     """History rows that can affect this week: within 13 days before or after it."""
     lo = start - timedelta(days=REPEAT_DAYS - 1)
-    hi = start + timedelta(days=6 + REPEAT_DAYS - 1)
+    hi = start + timedelta(days=WEEK_DAYS - 1 + REPEAT_DAYS - 1)
     week = set(week_dates(start))
     rows = db.scalars(select(MenuHistory).where(MenuHistory.date.between(lo, hi)))
     return {(r.date, r.meal_type): r.recipe_id for r in rows if r.date not in week}
 
 
-def _top_up_pool(
-    db: Session, settings: Settings, recipes: list[MenuRecipe], history: dict[Slot, int]
-) -> list[MenuRecipe]:
-    """Generate and save solver meals for any meal type whose usable pool is too small.
+def _day_bridge(db: Session) -> list[BridgeItem]:
+    """The scoop the Import page assumes, as a list (empty when I have no bridge item)."""
+    item = pick_bridge(
+        [
+            BridgeItem(
+                id=i.id,
+                name=i.name,
+                kcal=i.kcal,
+                protein_g=i.protein_g,
+                price_inr_per_kg=i.price_inr_per_kg,
+            )
+            for i in db.scalars(select(Ingredient).where(Ingredient.role == "bridge"))
+        ]
+    )
+    return [item] if item else []
 
-    Usable = not in the surrounding history (14-day rule). Too small = fewer than
-    MENU_MIN_POOL, or fewer than MENU_MIN_PROTEINS main proteins. New recipes have a
-    code-built name and no steps (decision 0012). A meal type the generator can't serve
-    (no carb tagged for it, say) is left as is; the planner then says which slot is empty.
-    """
-    used = set(history.values())
-    ingredients = None
-    added = False
-    for meal in MEAL_TAGS:
-        of_type = [r for r in recipes if r.meal_type == meal]
-        usable = [r for r in of_type if r.id not in used]
-        proteins = {r.main_protein for r in usable if r.main_protein is not None}
-        need = MENU_MIN_POOL - len(usable)
-        if need <= 0 and len(proteins) >= MENU_MIN_PROTEINS:
-            continue
-        ingredients = ingredients or _solver_ingredients(db)
-        limits = MealLimits(
-            kcal_max=getattr(settings, f"{meal}_kcal_max"),
-            protein_min=getattr(settings, f"{meal}_protein_min"),
-        )
-        try:
-            result = generate_candidates(
-                ingredients,
-                meal,
-                limits,
-                max(need, MENU_MIN_PROTEINS),
-                MENU_GENERATE_OBJECTIVE,
-                exclude=[[i for i, _g in r.items] for r in of_type],
+
+class _Kitchen:
+    """Everything the planner needs, loaded once per request: foods, my preferences, the dish
+    book as `Idea`s, bridges, and stored recipes as `Meal`s."""
+
+    def __init__(self, db: Session):
+        self.foods = {i.id: i for i in _solver_ingredients(db)}
+        prefs = {p.ingredient_id: p for p in db.scalars(select(FoodPref))}
+        self.serving = {i: p.serving_g for i, p in prefs.items() if p.serving_g}
+        weight = {i: RATING_WEIGHT[p.rating] for i, p in prefs.items()}
+        self.units = {i: unit_for(f.name, self.serving.get(i)) for i, f in self.foods.items()}
+        self.dishes = {d.id: d for d in db.scalars(select(DishIdea))}
+        self.ideas = {}
+        for d in self.dishes.values():
+            rating = RATING_WEIGHT[d.rating]
+            # One disliked food makes the whole dish that unlikely.
+            foods = min(weight.get(i, 1.0) for i in d.ingredient_ids)
+            self.ideas[d.id] = Idea(
+                key=f"d{d.id}",
+                name=d.name,
+                meals=tuple(d.meal_types.split(";")),
+                ingredients=tuple(self.foods[i] for i in d.ingredient_ids),
+                weight=0.0 if 0 in (rating, foods) else rating * foods,
             )
-        except ValueError:
-            continue
-        for c in result.candidates:
-            t = c.totals
-            db.add(
-                Recipe(
-                    name=", ".join(p.name for p in c.portions),
-                    meal_type=meal,
-                    servings=1,
-                    steps=[],
-                    prep_minutes=0,
-                    grams=t.grams,
-                    kcal=t.kcal,
-                    protein_g=t.protein_g,
-                    carbs_g=t.carbs_g,
-                    fat_g=t.fat_g,
-                    fibre_g=t.fibre_g,
-                    cost_inr=t.cost_inr,
-                    items=[RecipeItem(ingredient_id=p.id, grams=p.grams) for p in c.portions],
-                )
-            )
-            added = True
-    if not added:
-        return recipes
+        self.recipes = {r.id: r for r in _menu_recipes(db)}
+        planned = {i for i, r in self.recipes.items() if r.dish_id is not None}
+        self.saved = {
+            r.id
+            for r in db.scalars(select(Recipe))
+            if r.steps and r.id not in planned and r.meal_type in MAIN_MEALS
+        }
+        self.bridges = [
+            bridge_for(f, self.serving.get(i), weight.get(i, 1.0))
+            for i, f in self.foods.items()
+            if is_bridge(f) and weight.get(i, 1.0) > 0
+        ]
+
+    def idea_of(self, recipe_id: int) -> Idea:
+        r = self.recipes[recipe_id]
+        if r.dish_id in self.ideas:
+            return self.ideas[r.dish_id]
+        foods = tuple(self.foods[i] for i, _g in r.items)
+        return Idea(f"r{r.id}", r.name, (r.meal_type,), foods, fixed=r)
+
+    def fixed(self, recipe_id: int) -> Meal:
+        return Meal(self.idea_of(recipe_id), fixed=self.recipes[recipe_id])
+
+    def flexible(self, recipe_id: int) -> Meal:
+        """Same dish, grams free. A recipe I saved stays fixed: its steps name its grams."""
+        idea = self.idea_of(recipe_id)
+        return Meal(idea, fixed=idea.fixed)
+
+    def items(self, row: MenuHistory) -> list[tuple[int, int]]:
+        """(food id, grams) of a stored meal or bridge."""
+        return list(self.recipes[row.recipe_id].items)
+
+    def book(self) -> list[Idea]:
+        return [*self.ideas.values(), *(self.idea_of(i) for i in sorted(self.saved))]
+
+
+def _store_recipe(
+    db: Session, meal_type: str, name: str, steps: list[str], foods: list, grams: list[int]
+) -> Recipe:
+    """A planned dish or bridge as a Recipe, its totals computed by the same code as any meal."""
+    result = evaluate(foods, grams, MealLimits(kcal_max=1e9, protein_min=0))
+    recipe = Recipe(
+        name=name[:200],
+        meal_type=meal_type,
+        servings=1,
+        steps=steps,
+        prep_minutes=0,
+        **result.totals.model_dump(),
+        items=[RecipeItem(ingredient_id=p.id, grams=p.grams) for p in result.portions],
+    )
+    db.add(recipe)
     db.flush()
-    return _menu_recipes(db)
+    return recipe
 
 
-def _bridge_items(db: Session) -> list[BridgeItem]:
-    return [
-        BridgeItem(
-            id=i.id,
-            name=i.name,
-            kcal=i.kcal,
-            protein_g=i.protein_g,
-            price_inr_per_kg=i.price_inr_per_kg,
-        )
-        for i in db.scalars(select(Ingredient).where(Ingredient.role == "bridge"))
-    ]
+def _store_day(
+    db: Session, kitchen: _Kitchen, rows: dict[Slot, MenuHistory], d: date, day: DayPlan
+) -> None:
+    """Write one planned day over whatever was there; locks are kept."""
+    for meal_type, meal in day.meals.items():
+        if meal.fixed is not None:
+            recipe_id = meal.fixed.id
+        else:
+            dish = kitchen.dishes[int(meal.idea.key[1:])]
+            recipe = _store_recipe(
+                db, meal_type, dish.name, dish.steps, list(meal.idea.ingredients), list(meal.grams)
+            )
+            db.add(PlannedDish(recipe_id=recipe.id, dish_id=dish.id))
+            recipe_id = recipe.id
+        if (row := rows.get((d, meal_type))) is not None:
+            row.recipe_id = recipe_id  # updated in place: the (date, meal_type) row is unique
+        else:
+            db.add(MenuHistory(date=d, meal_type=meal_type, recipe_id=recipe_id, locked=False))
+    row = rows.get((d, BRIDGE_MEAL))
+    if not day.bridges:
+        if row is not None:
+            db.delete(row)
+        return
+    foods, grams = zip(*day.bridges, strict=True)
+    recipe = _store_recipe(
+        db, BRIDGE_MEAL, " + ".join(f.name for f in foods), [], list(foods), list(grams)
+    )
+    if row is not None:
+        row.recipe_id, row.locked = recipe.id, False
+    else:
+        db.add(MenuHistory(date=d, meal_type=BRIDGE_MEAL, recipe_id=recipe.id, locked=False))
 
 
-def _plan(db: Session, start: date, recipes, history, locks, banned, seed) -> dict[Slot, int]:
-    limits, budget = _limits(_get_settings(db))
-    bridge = pick_bridge(_bridge_items(db))
-    try:
-        return plan_week(
-            recipes, start, history, limits, budget, locks, banned, seed, bridge, BRIDGE_ROUND_G
-        )
-    except MenuInfeasible as exc:
-        # Keep any recipes the pool top-up just generated: they're valid and help next time.
-        db.commit()
-        raise HTTPException(422, exc.reasons) from None
+def _shopper(db: Session) -> Callable[[list[tuple[int, int]]], list[dict]]:
+    """Turns (food id, grams) into shopping rows: what I buy instead of home-made foods, rounded
+    up, with cost. The planner and the Shop page share it, so they agree on the total."""
+    ings = {i.id: (i.name, i.price_inr_per_kg) for i in db.scalars(select(Ingredient))}
+    names = {i: name for i, (name, _p) in ings.items()}
+    prefs = db.scalars(select(FoodPref).where(FoodPref.serving_g.is_not(None)))
+    servings = {p.ingredient_id: p.serving_g for p in prefs}
+    return lambda entries: shopping_list(
+        buy_instead(entries, names), ings, SHOPPING_ROUND_G, servings
+    )
 
 
-def _week_menu(db: Session, start: date):
-    """Shared by the menu and shopping endpoints: slots, recipes, bridges, all from code."""
+def _plan_and_store(
+    db: Session,
+    kitchen: _Kitchen,
+    start: date,
+    days: list[date],
+    held: dict[Slot, Meal],
+    banned: frozenset[str] = frozenset(),
+    must: int | None = None,
+    seed: int | None = None,
+) -> None:
     settings = _get_settings(db)
-    limits, budget = _limits(settings)
+    limits, weekly_budget = _limits(settings)
+    history = {
+        slot: kitchen.fixed(rid)
+        for slot, rid in _history(db, start).items()
+        if slot[1] != BRIDGE_MEAL
+    }
+    rows = _week_rows(db, start)
+    staying = [i for (d, _m), r in rows.items() if d not in days for i in kitchen.items(r)]
+    to_buy = _shopper(db)
+
+    def plan_at(daily_budget: float, attempt: int) -> Plan:
+        return plan_days(
+            kitchen.book(),
+            days,
+            {**history, **held},
+            limits,
+            DAILY_PROTEIN_AIM,
+            daily_budget,
+            kitchen.bridges,
+            kitchen.units,
+            banned,
+            must,
+            # Another draw each time: the same dishes on less money would mostly lose protein.
+            None if seed is None else seed + 1000 * attempt,
+        )
+
+    def shop_cost(plan: Plan) -> float:
+        planned = [
+            item
+            for day in plan.days.values()
+            for item in [
+                *(i for m in day.meals.values() for i in meal_items(m)),
+                *((f.id, g) for f, g in day.bridges),
+            ]
+        ]
+        return sum(row["cost_inr"] for row in to_buy(staying + planned))
+
+    try:
+        plan = plan_to_budget(plan_at, shop_cost, settings.daily_budget_inr, weekly_budget)
+    except MenuInfeasible as exc:
+        raise HTTPException(422, exc.reasons) from None
+    for d, day in plan.days.items():
+        _store_day(db, kitchen, rows, d, day)
+    db.flush()
+    _drop_unused(db)
+    db.commit()
+
+
+def _drop_unused(db: Session) -> None:
+    """Every plan saves new recipes. Delete planned ones no week uses any more, so the Recipes
+    page isn't buried; recipes I saved (steps, no link to a dish) are never touched."""
+    in_use = set(db.scalars(select(MenuHistory.recipe_id)))
+    links = {p.recipe_id: p for p in db.scalars(select(PlannedDish))}
+    unused = [
+        r
+        for r in db.scalars(select(Recipe)).all()
+        if r.id not in in_use and (r.id in links or not r.steps)
+    ]
+    for r in unused:
+        if r.id in links:
+            db.delete(links[r.id])
+    db.flush()
+    for r in unused:
+        db.delete(r)
+
+
+def _write_new_dishes(db: Session) -> list[str]:
+    """Ask the LLM for dishes for foods I added since the last plan: one call, only when there
+    are any (decision 0022). Returns notes for the page; a failure never blocks planning."""
+    foods = list(db.scalars(select(Ingredient).order_by(Ingredient.id)))
+    prefs = {p.ingredient_id: p for p in db.scalars(select(FoodPref))}
+    new = [
+        i
+        for i in foods
+        if i.role == "base"
+        and set(i.meal_tags.split(";")) & set(MAIN_MEALS)  # snack-only foods are bridges
+        and (i.id not in prefs or not prefs[i.id].dishes_done)
+        and (i.id not in prefs or prefs[i.id].rating != "never")
+    ][:DISH_FOODS_PER_CALL]
+    if not new:
+        return []
+    names = ", ".join(i.name for i in new)
+    listed = [
+        {"id": i.id, "name": i.name, "category": i.category}
+        for i in foods
+        if i.role != "bridge" and (i.id not in prefs or prefs[i.id].rating != "never")
+    ]
+    try:
+        _llm_rate_limit()
+        taken = list(db.scalars(select(DishIdea.name)))
+        dishes = write_dishes([x for x in listed if x["id"] in {i.id for i in new}], listed, taken)
+    except HTTPException as exc:
+        return [f"No dishes yet for {names}: {exc.detail}"]
+    except LLMUnavailable as exc:
+        return [f"No dishes yet for {names}: {exc}"]
+    except LLMFailed as exc:
+        return [f"No dishes yet for {names}: {'; '.join(exc.errors)}"]
+    for d in dishes:
+        meals = ";".join(m for m in MAIN_MEALS if m in d.meal_types)
+        db.add(
+            DishIdea(name=d.name, meal_types=meals, ingredient_ids=d.ingredient_ids, steps=d.steps)
+        )
+    for i in new:
+        if i.id in prefs:
+            prefs[i.id].dishes_done = True
+        else:
+            db.add(FoodPref(ingredient_id=i.id, rating="normal", dishes_done=True))
+    db.commit()
+    return [f"Wrote {len(dishes)} new dishes for {names}"]
+
+
+def _menu_out(db: Session, start: date, notes: list[str] | None = None) -> MenuOut:
+    limits, budget = _limits(_get_settings(db))
     rows = _week_rows(db, start)
     recipes = _menu_recipes(db)
     by_id = {r.id: r for r in recipes}
     slots = {slot: row.recipe_id for slot, row in rows.items()}
-    errors = check_menu(slots, recipes, _history(db, start), limits, budget) if slots else []
-    totals = day_totals(slots, by_id)
-    menu_cost = sum(by_id[rid].cost_inr for rid in slots.values() if rid in by_id)
-    shortfalls = {d: limits.protein_min - t["protein_g"] for d, t in totals.items()}
-    bridges = bridge_suggestions(
-        shortfalls,
-        {d: t["kcal"] for d, t in totals.items()},
-        limits.kcal_max,
-        budget - menu_cost,
-        _bridge_items(db),
-        BRIDGE_ROUND_G,
-    )
-    return settings, limits, budget, rows, by_id, totals, shortfalls, bridges, errors, menu_cost
-
-
-def _menu_out(db: Session, start: date) -> MenuOut:
-    _s, limits, budget, rows, by_id, totals, shortfalls, bridges, errors, menu_cost = _week_menu(
-        db, start
-    )
     names = {i.id: i.name for i in db.scalars(select(Ingredient))}
+    categories = {i.id: i.category for i in db.scalars(select(Ingredient))}
+    ratings = {d.id: d.rating for d in db.scalars(select(DishIdea))}
+    eggs = frozenset(i for i, name in names.items() if is_egg(name))
+    errors = check_menu(slots, recipes, _history(db, start), limits, budget, eggs) if slots else []
     days = []
-    for d in sorted(totals):
+    for d, t in sorted(day_totals(slots, by_id).items()):
         meals = []
-        for meal in MEAL_TAGS:
-            row = rows.get((d, meal))
-            if row is None or row.recipe_id not in by_id:
+        for meal in MAIN_MEALS:
+            if (row := rows.get((d, meal))) is None:
                 continue
             r = by_id[row.recipe_id]
             meals.append(
@@ -792,68 +1050,122 @@ def _menu_out(db: Session, start: date) -> MenuOut:
                     cost_inr=r.cost_inr,
                     main_protein=names.get(r.main_protein),
                     locked=row.locked,
-                    has_steps=bool(row.recipe.steps),
+                    dish_id=r.dish_id,
+                    rating=ratings.get(r.dish_id),
+                    items=[
+                        MealItem(id=i, name=names[i], category=categories[i], grams=g)
+                        for i, g in r.items
+                    ],
                 )
             )
-        t = totals[d]
-        short = max(0.0, round(shortfalls[d], 1))
-        bridge = bridges.get(d)
+        bridge = rows.get((d, BRIDGE_MEAL))
+        items = by_id[bridge.recipe_id].items if bridge else []
         days.append(
             DayOut(
                 date=d,
                 meals=meals,
+                bridges=[BridgeOut(id=i, name=names[i], grams=g) for i, g in items],
                 kcal=round(t["kcal"], 1),
                 protein_g=round(t["protein_g"], 1),
                 cost_inr=round(t["cost_inr"], 2),
-                protein_short_g=short,
-                bridge=bridge,
-                bridge_note="No bridge item fits this day's kcal or the week's budget"
-                if short > 0 and bridge is None
-                else None,
+                protein_short_g=max(0.0, round(limits.protein_min - t["protein_g"], 1)),
             )
         )
-    bridge_cost = sum(b.cost_inr for b in bridges.values() if b is not None)
     return MenuOut(
         start=start,
         days=days,
         daily_protein_min=limits.protein_min,
+        daily_protein_aim=DAILY_PROTEIN_AIM,
         daily_kcal_max=limits.kcal_max,
         weekly_budget_inr=budget,
-        cost_inr=round(menu_cost + bridge_cost, 2),
+        cost_inr=round(sum(by_id[rid].cost_inr for rid in slots.values()), 2),
         rule_errors=errors,
+        notes=notes or [],
     )
 
 
 @app.get("/menu", response_model=MenuOut)
 def get_menu(start: date, db: Db):
-    return _menu_out(db, start)
+    return _menu_out(db, week_start(start))
+
+
+def _days_to_plan(start: date, today: date | None) -> list[date]:
+    """The week's days from today on: what I already ate stays as it was."""
+    days = [d for d in week_dates(start) if today is None or d >= today]
+    if not days:
+        raise HTTPException(422, "This week is over: pick a later one")
+    return days
+
+
+def _held(kitchen: _Kitchen, rows: dict[Slot, MenuHistory], days: list[date]) -> dict[Slot, Meal]:
+    """Meals a new plan must keep: locked ones, and everything on days not being planned."""
+    return {
+        slot: kitchen.fixed(row.recipe_id)
+        for slot, row in rows.items()
+        if slot[1] != BRIDGE_MEAL and (row.locked or slot[0] not in days)
+    }
 
 
 @app.post("/menu/generate", response_model=MenuOut)
 def generate_menu(body: MenuRequest, db: Db):
-    """Plan the week from `start`, keeping locked slots; tops up the recipe pool first.
+    """Plan Monday to Saturday, keeping locked meals and days already past.
 
-    422 with the blocking rule(s) if no menu satisfies them (decision 0011).
+    If I added ingredients since the last plan, the LLM first writes dishes for them; when that
+    fails the week is planned from the existing book and `notes` says why. 422 with the reason
+    if a day can't be planned.
     """
-    settings = _get_settings(db)
-    history = _history(db, body.start)
-    recipes = _top_up_pool(db, settings, _menu_recipes(db), history)
-    rows = _week_rows(db, body.start)
-    locks = {slot: row.recipe_id for slot, row in rows.items() if row.locked}
-    slots = _plan(db, body.start, recipes, history, locks, {}, body.seed)
-    for (d, meal), rid in slots.items():
-        if (row := rows.get((d, meal))) is not None:
-            row.recipe_id = rid  # updated in place: the (date, meal_type) row is unique
-        else:
-            db.add(MenuHistory(date=d, meal_type=meal, recipe_id=rid, locked=False))
-    db.commit()
-    return _menu_out(db, body.start)
+    start = week_start(body.start)
+    days = _days_to_plan(start, body.today)
+    notes = _write_new_dishes(db)
+    kitchen = _Kitchen(db)
+    held = _held(kitchen, _week_rows(db, start), days)
+    _plan_and_store(db, kitchen, start, days, held, seed=body.seed)
+    return _menu_out(db, start, notes)
+
+
+@app.post("/menu/use", response_model=MenuOut)
+def use_this_week(body: UseRequest, db: Db):
+    """Put a product into this week: replans one day, from today on, so that it contains it.
+
+    Tries days in order until one fits. A food without dishes gets them written first.
+    """
+    start = week_start(body.start)
+    food = _get_or_404(db, body.ingredient_id)
+    kitchen = _Kitchen(db)
+    notes = []
+    if not is_bridge(kitchen.foods[food.id]) and not any(
+        food.id in d.ingredient_ids for d in kitchen.dishes.values()
+    ):
+        notes = _write_new_dishes(db)  # just added: I asked for it now, so don't wait
+        kitchen = _Kitchen(db)
+        if not any(food.id in d.ingredient_ids for d in kitchen.dishes.values()):
+            raise HTTPException(409, "; ".join(notes) or f"No dishes use {food.name}")
+    rows = _week_rows(db, start)
+    planned = [d for d in _days_to_plan(start, body.today) if (d, MAIN_MEALS[0]) in rows]
+    if not planned:
+        raise HTTPException(409, "No menu for this week yet: generate it first")
+    for d in planned:
+        try:
+            _plan_and_store(
+                db,
+                kitchen,
+                start,
+                [d],
+                _held(kitchen, rows, [d]),
+                must=body.ingredient_id,
+                seed=body.seed,
+            )
+        except HTTPException:
+            continue
+        return _menu_out(db, start, [*notes, f"{food.name} is in {d:%A}'s plan"])
+    raise HTTPException(422, f"No day left this week can fit {food.name}")
 
 
 def _week_row(db: Session, body: SlotRequest) -> tuple[dict[Slot, MenuHistory], MenuHistory]:
-    if body.date not in week_dates(body.start):
+    start = week_start(body.start)
+    if body.date not in week_dates(start):
         raise HTTPException(422, "date is not in the week starting at start")
-    rows = _week_rows(db, body.start)
+    rows = _week_rows(db, start)
     row = rows.get((body.date, body.meal_type))
     if row is None:
         raise HTTPException(404, "No meal planned in that slot: generate the week first")
@@ -865,49 +1177,50 @@ def lock_slot(body: LockRequest, db: Db):
     _rows, row = _week_row(db, body)
     row.locked = body.locked
     db.commit()
-    return _menu_out(db, body.start)
+    return _menu_out(db, week_start(body.start))
 
 
 @app.post("/menu/swap", response_model=MenuOut)
 def swap_slot(body: SwapRequest, db: Db):
-    """Replace one meal: every other slot of the week is held fixed, the current recipe is
-    banned from this slot, and all rules are re-solved for the week."""
+    """Replace one meal. The day's other meals keep their dishes, but unlocked ones may move in
+    grams, and the bridge may change, so the day still works; other days don't change."""
     rows, row = _week_row(db, body)
     if row.locked:
         raise HTTPException(409, "This meal is locked: unlock it to swap")
-    if len(rows) < 7 * len(MEAL_TAGS):
-        raise HTTPException(409, "The week isn't complete: generate it first")
-    settings = _get_settings(db)
-    history = _history(db, body.start)
-    recipes = _top_up_pool(db, settings, _menu_recipes(db), history)
+    if any((body.date, m) not in rows for m in MAIN_MEALS):
+        raise HTTPException(409, "This day isn't complete: generate the week first")
+    kitchen = _Kitchen(db)
     slot = (body.date, body.meal_type)
-    locks = {s: r.recipe_id for s, r in rows.items() if s != slot}
-    slots = _plan(db, body.start, recipes, history, locks, {slot: {row.recipe_id}}, body.seed)
-    row.recipe_id = slots[slot]
-    db.commit()
-    return _menu_out(db, body.start)
+    held = {
+        s: kitchen.fixed(r.recipe_id)
+        if r.locked or s[0] != body.date
+        else kitchen.flexible(r.recipe_id)
+        for s, r in rows.items()
+        if s != slot and s[1] != BRIDGE_MEAL
+    }
+    banned = frozenset({kitchen.idea_of(row.recipe_id).key})
+    start = week_start(body.start)
+    _plan_and_store(db, kitchen, start, [body.date], held, banned, seed=body.seed)
+    return _menu_out(db, start)
 
 
 @app.get("/menu/shopping", response_model=ShoppingOut)
 def get_shopping(start: date, db: Db):
-    """Grams per ingredient for the week (meals + suggested bridges), rounded up, with cost."""
-    _s, _l, budget, rows, by_id, _t, _sh, bridges, _e, _c = _week_menu(db, start)
-    meal_entries = [
-        item
-        for row in rows.values()
-        if row.recipe_id in by_id
-        for item in by_id[row.recipe_id].items
-    ]
-    bridge_entries = [(b.id, b.grams) for b in bridges.values() if b is not None]
-    ids = {i for i, _g in meal_entries + bridge_entries}
-    ings = {
-        i.id: (i.name, i.price_inr_per_kg)
-        for i in db.scalars(select(Ingredient).where(Ingredient.id.in_(ids)))
-    }
-    meal_ids = {i for i, _g in meal_entries}
+    """Grams per ingredient for the week, rounded up, with cost. Hung curd is listed as the
+    milk it takes."""
+    start = week_start(start)
+    _limit, budget = _limits(_get_settings(db))
+    rows = _week_rows(db, start)
+    by_id = {r.id: r for r in _menu_recipes(db)}
+    to_buy = _shopper(db)
+    categories = {i.id: i.category for i in db.scalars(select(Ingredient))}
+    entries: dict[bool, list[tuple[int, int]]] = {True: [], False: []}
+    for (_d, meal), row in rows.items():
+        entries[meal == BRIDGE_MEAL] += by_id[row.recipe_id].items
+    meal_ids = {row["id"] for row in to_buy(entries[False])}
     items = [
-        ShoppingItem(**row, bridge=row["id"] not in meal_ids)
-        for row in shopping_list(meal_entries + bridge_entries, ings, SHOPPING_ROUND_G)
+        ShoppingItem(**row, category=categories[row["id"]], bridge=row["id"] not in meal_ids)
+        for row in to_buy(entries[False] + entries[True])
     ]
     total = round(sum(i.cost_inr for i in items), 2)
     return ShoppingOut(
@@ -918,6 +1231,49 @@ def get_shopping(start: date, db: Db):
         weekly_budget_inr=budget,
         over_budget=total > budget,
     )
+
+
+# --- dish book (decision 0022) ------------------------------------------------------------
+
+
+class DishOut(BaseModel):
+    id: int
+    name: str
+    meal_types: list[str]
+    base: str | None  # the food that gives the dish its colour on the pages (0023)
+    ingredients: list[str]
+    steps: list[str]
+    rating: str
+
+
+@app.get("/dishes", response_model=list[DishOut])
+def list_dishes(db: Db):
+    names = {i.id: i.name for i in db.scalars(select(Ingredient))}
+    ideas = _Kitchen(db).ideas
+    return [
+        DishOut(
+            id=d.id,
+            name=d.name,
+            meal_types=d.meal_types.split(";"),
+            base=b.name if (b := ideas[d.id].base) else None,
+            ingredients=[names[i] for i in d.ingredient_ids if i in names],
+            steps=d.steps,
+            rating=d.rating,
+        )
+        for d in db.scalars(select(DishIdea).order_by(DishIdea.name))
+    ]
+
+
+@app.put("/dishes/{dish_id}/rating", status_code=204)
+def rate_dish(dish_id: int, body: RateRequest, db: Db):
+    """More, less or never, from the next plan on. The meal page swaps a "never" dish out of
+    the current week itself."""
+    dish = db.get(DishIdea, dish_id)
+    if dish is None:
+        raise HTTPException(404, "Dish not found")
+    dish.rating = body.rating
+    db.commit()
+    return Response(status_code=204)
 
 
 # --- Phase 5: packaged products (decisions 0013, 0014) ------------------------------------
@@ -957,7 +1313,7 @@ def judge_product(body: LabelIn, db: Db):
     An LLM failure is not an HTTP error here: the verdict and reasons are what matter, so
     they're returned with `notes_error` instead of an explanation.
     """
-    j = judge(body, _get_settings(db).snack_kcal_max)
+    j = judge(body, BRIDGE_MAX_SERVING_KCAL)
     notes, notes_error = None, None
     try:
         notes = explain_product(body.model_dump(), j.verdict, j.reasons, j.gap)
@@ -972,11 +1328,11 @@ def judge_product(body: LabelIn, db: Db):
 def save_product(body: ProductSave, db: Db):
     """Save an accepted product as an ingredient, role = verdict.
 
-    Judged again here with the current settings: the verdict on the phone may be stale or
+    Judged again here: the verdict on the phone may be stale or
     edited. A reject is refused (422); a duplicate name is 409.
     """
     label = body.label
-    j = judge(label, _get_settings(db).snack_kcal_max)
+    j = judge(label, BRIDGE_MAX_SERVING_KCAL)
     if j.verdict == "reject":
         raise HTTPException(422, ["Rejected products are not saved:", *j.reasons])
     if _name_taken(db, label.name):
@@ -996,8 +1352,90 @@ def save_product(body: ProductSave, db: Db):
     )
     ing = Ingredient(**ing_in.to_db_values())
     db.add(ing)
+    db.flush()
+    # Whole servings only. A base still needs dishes; a bridge is eaten on its own.
+    db.add(FoodPref(ingredient_id=ing.id, serving_g=max(1, round(label.serving_g))))
     db.commit()
     return to_out(ing)
+
+
+class FitDay(BaseModel):
+    """One example day, as lines of text with grams."""
+
+    meals: list[str]
+    bridges: list[str]
+    kcal: float
+    protein_g: float
+
+
+class FitOut(BaseModel):
+    name: str
+    serving_g: int
+    serving_kcal: float
+    serving_protein_g: float
+    verdict: str  # fits | sometimes | no
+    share_pct: int
+    replaces: str | None  # a meal; null = it tops the day up as a bridge
+    before: FitDay | None
+    after: FitDay | None
+
+
+def _fit_day(day: DayPlan | None) -> FitDay | None:
+    if day is None:
+        return None
+    meals = []
+    for slot, m in day.meals.items():
+        grams = m.grams or [g for _i, g in m.fixed.items]
+        parts = zip(m.idea.ingredients, grams, strict=True)
+        # The vegetables hardly change; naming them all would bury what does.
+        shown = [(i, g) for i, g in parts if i.category in ("protein", "carb") or len(grams) == 1]
+        main = ", ".join(f"{i.name} {g} g" for i, g in shown)
+        meals.append(f"{slot}: {m.idea.name} ({main})")
+    return FitDay(
+        meals=meals,
+        bridges=[f"{f.name} {g} g" for f, g in day.bridges],
+        kcal=round(day.kcal),
+        protein_g=round(day.protein_g),
+    )
+
+
+@app.get("/products/{ingredient_id}/fit", response_model=FitOut)
+def product_fit(ingredient_id: int, db: Db):
+    """Does this food fit my day, and what does it replace? All in code (decision 0022)."""
+    _get_or_404(db, ingredient_id)
+    settings = _get_settings(db)
+    limits, _b = _limits(settings)
+    kitchen = _Kitchen(db)
+    food = kitchen.foods[ingredient_id]
+    bridge: Bridge | None = None
+    if is_bridge(food):
+        bridge = bridge_for(food, kitchen.serving.get(ingredient_id))
+    # Mondays to Saturdays from now on; only the weekday matters (eggs), not the stored menu.
+    first = week_start(datetime.now(UTC).date())
+    days = [first + timedelta(days=7 * (n // WEEK_DAYS) + n % WEEK_DAYS) for n in range(FIT_DAYS)]
+    fit = fit_product(
+        food,
+        bridge,
+        kitchen.book(),
+        days,
+        limits,
+        DAILY_PROTEIN_AIM,
+        settings.daily_budget_inr,
+        kitchen.bridges,
+        kitchen.units,
+    )
+    serving = bridge.min_g if bridge else food.usual_g
+    return FitOut(
+        name=food.name,
+        serving_g=serving,
+        serving_kcal=round(food.kcal * serving / 100),
+        serving_protein_g=round(food.protein_g * serving / 100, 1),
+        verdict=fit.verdict,
+        share_pct=round(100 * fit.share),
+        replaces=fit.replaces,
+        before=_fit_day(fit.before),
+        after=_fit_day(fit.after),
+    )
 
 
 # --- Phase 6: recipe import (decisions 0015, 0016, 0017) ----------------------------------
@@ -1211,7 +1649,6 @@ class CheckLine(BaseModel):
 
 
 class CheckRequest(BaseModel):
-    meal_type: MealTag
     servings: int = Field(ge=1, le=50)
     lines: list[CheckLine] = Field(min_length=1, max_length=IMPORT_MAX_LINES)
 
@@ -1228,13 +1665,13 @@ class CheckOut(BaseModel):
     missing: list[str]  # lines left out (no ingredient or no grams): verdict incomplete
     per_serving: Totals
     per_serving_grams: dict[int, int]  # ingredient id -> grams in one serving
-    fits: list[MealFit]  # all four meal types
-    tweak: TweakResult | None  # for the chosen meal type, only when it doesn't fit
+    fit: DayFit  # can the rest of a day still reach my totals?
+    tweak: TweakResult | None  # only when it doesn't fit
 
 
 @app.post("/import/check", response_model=CheckOut)
 def import_check(body: CheckRequest, db: Db):
-    """Per-serving macros and cost from the database, fit for each meal, tweaks (0017).
+    """Per-serving macros and cost from the database, fit within my day, tweaks (0017, 0021).
 
     Grams come from my typed value or the conversion tables, never from the LLM. Lines with
     the same ingredient (oil for tadka and for frying) are added together.
@@ -1272,33 +1709,17 @@ def import_check(body: CheckRequest, db: Db):
         ingredients, [round(totals_g[i]) for i in ids], MealLimits(kcal_max=1e9, protein_min=0)
     )
     serving = per_serving(whole.totals, body.servings)
-    caps = {m: getattr(settings, f"{m}_kcal_max") for m in MEAL_TAGS}
-    fits = [
-        meal_fit(
-            serving,
-            m,
-            caps[m],
-            getattr(settings, f"{m}_protein_min"),
-            meal_budget(settings.daily_budget_inr, caps, m),
-        )
-        for m in MEAL_TAGS
-    ]
+    scoop = scoop_values(_day_bridge(db), BRIDGE_MAX_G)
+    day = (settings.daily_kcal_max, settings.daily_protein_min, settings.daily_budget_inr)
+    fit = day_fit(serving, *day, scoop)
     one = [round(totals_g[i] / body.servings) for i in ids]
-    chosen = next(f for f in fits if f.meal_type == body.meal_type)
-    tweak_result = None
-    if not chosen.fits:
-        tweak_result = tweak(
-            ingredients,
-            one,
-            MealLimits(kcal_max=chosen.kcal_max, protein_min=chosen.protein_min),
-            max_cost=chosen.budget_inr,
-        )
+    tweak_result = None if fit.fits else tweak_for_day(ingredients, one, *day, scoop)
     return CheckOut(
         lines=checked,
         missing=missing,
         per_serving=serving,
         per_serving_grams=dict(zip(ids, one, strict=True)),
-        fits=fits,
+        fit=fit,
         tweak=tweak_result,
     )
 
@@ -1311,7 +1732,7 @@ def _insights(db: Session, start: date, weeks: int) -> InsightsOut:
     if weeks not in INSIGHTS_WEEKS:
         raise HTTPException(422, f"weeks must be one of {', '.join(map(str, INSIGHTS_WEEKS))}")
     s = _get_settings(db)
-    first, last = insights_window(start, weeks)
+    first, last = insights_window(week_start(start), weeks)
     rows = db.scalars(select(MenuHistory).where(MenuHistory.date.between(first, last))).all()
     items: dict[int, list[tuple[int, int]]] = {}
     recipe_ids = {r.recipe_id for r in rows}
@@ -1331,13 +1752,12 @@ def _insights(db: Session, start: date, weeks: int) -> InsightsOut:
         for i in db.scalars(select(Ingredient))
     }
     limits = InsightLimits(
-        meal={m: (getattr(s, f"{m}_kcal_max"), getattr(s, f"{m}_protein_min")) for m in MEAL_TAGS},
         daily_kcal_max=s.daily_kcal_max,
         daily_protein_min=s.daily_protein_min,
         daily_budget_inr=s.daily_budget_inr,
     )
     planned = [(r.date, r.meal_type, r.recipe_id) for r in rows]
-    return build_insights(planned, items, ingredients, limits, _bridge_items(db), start, weeks)
+    return build_insights(planned, items, ingredients, limits, week_start(start), weeks)
 
 
 @app.get("/insights", response_model=InsightsOut)

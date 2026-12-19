@@ -1,7 +1,7 @@
 # 0017: Unit conversion, the per-serving verdict and solver tweaks for imported recipes
 
 Date: 2026-12-05
-Status: accepted
+Status: accepted (the per-meal verdict is now a whole-day verdict, 0021)
 
 ## Context
 Imported amounts come as grams, ml, tsp, tbsp, cups, pieces ("2 onions"), cloves, inches,

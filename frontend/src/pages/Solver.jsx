@@ -1,4 +1,4 @@
-// Try the solver: pick a meal type, get N feasible meals with exact grams, totals and cost.
+// Build a meal with the solver: pick a meal type, get N feasible meals with exact grams, totals and cost.
 // All numbers come from POST /solve (decisions 0005, 0006); this page only shows them.
 // "Show others" sends every combo shown so far as `exclude`, the same parameter later phases
 // use for recent history.
@@ -8,21 +8,23 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { apiSend } from '../api.js'
-import { MEAL_TAGS } from './Ingredients.jsx'
-import { RecipeView } from './RecipeDetail.jsx'
+import { MEAL_TAGS, cap, grams, markColor, rupees, short } from '../foods.js'
+import { Back, Bar, Choice } from '../ui.jsx'
+import { Steps } from './RecipeDetail.jsx'
 
 const OBJECTIVES = [
-  ['volume', 'Most food (satiety)'],
+  ['volume', 'Most filling'],
   ['cost', 'Cheapest'],
   ['protein', 'Most protein'],
 ]
 
-// Blank = use my settings for that meal type (the API fills it in and echoes it back).
+// Blank kcal = this meal's usual share of my day, blank protein = no floor (decision 0021);
+// the API fills them in and echoes them back.
 const OVERRIDES = [
-  ['kcal_max', 'kcal max'],
-  ['protein_min', 'Protein min (g)'],
-  ['fibre_min', 'Fibre min (g)'],
-  ['carbs_max', 'Carbs max (g)'],
+  ['kcal_max', 'Most kcal'],
+  ['protein_min', 'Least protein (g)'],
+  ['fibre_min', 'Least fibre (g)'],
+  ['carbs_max', 'Most carbs (g)'],
 ]
 
 const comboKey = (c) => c.portions.map((p) => p.id).join('-')
@@ -73,15 +75,11 @@ function RecipeDraft({ mealType, candidate }) {
   return (
     <div className="draft">
       {draft && (
-        <RecipeView
-          name={draft.name}
-          mealType={draft.meal_type}
-          prepMinutes={draft.prep_minutes}
-          items={draft.portions}
-          totals={draft.totals}
-          steps={draft.steps}
-          showNumbers={false}
-        />
+        <>
+          <h2>{draft.name}</h2>
+          {draft.prep_minutes > 0 && <p className="muted small">{draft.prep_minutes} min</p>}
+          <Steps steps={draft.steps} />
+        </>
       )}
       {error && <p className="error pre small">{error}</p>}
       <div className="actions" style={{ marginTop: 8 }}>
@@ -91,7 +89,7 @@ function RecipeDraft({ mealType, candidate }) {
           </button>
         )}
         <button className="button" disabled={busy !== null} onClick={generate}>
-          {busy === 'generate' ? 'Writing recipe…' : draft ? 'Try again' : 'Generate recipe'}
+          {busy === 'generate' ? 'Writing recipe…' : draft ? 'Try again' : 'Write a recipe'}
         </button>
       </div>
     </div>
@@ -101,7 +99,7 @@ function RecipeDraft({ mealType, candidate }) {
 export default function Solver() {
   const [mealType, setMealType] = useState('lunch')
   const [n, setN] = useState(5)
-  const [objective, setObjective] = useState('volume')
+  const [objective, setObjective] = useState('protein')
   const [limits, setLimits] = useState({ kcal_max: '', protein_min: '', fibre_min: '', carbs_max: '' })
   const [shown, setShown] = useState([]) // ingredient-id lists already shown, for "Show others"
   const [result, setResult] = useState(null)
@@ -131,28 +129,25 @@ export default function Solver() {
   return (
     <section>
       <form
-        className="card form"
+        className="form"
         onSubmit={(e) => {
           e.preventDefault()
           run([])
         }}
       >
-        <h1>Solver</h1>
-        <div className="chips">
-          {MEAL_TAGS.map((t) => (
-            <button
-              key={t}
-              type="button"
-              className={mealType === t ? 'chip active' : 'chip'}
-              onClick={() => setMealType(t)}
-            >
-              {t}
-            </button>
-          ))}
+        <div>
+          <Back />
+          <h1>Build a meal</h1>
         </div>
+        <Choice
+          label="Meal"
+          options={MEAL_TAGS.map((t) => [t, cap(t)])}
+          value={mealType}
+          onChange={setMealType}
+        />
         <div className="grid2">
           <label>
-            Objective
+            Aim for
             <select value={objective} onChange={(e) => setObjective(e.target.value)}>
               {OBJECTIVES.map(([v, label]) => (
                 <option key={v} value={v}>
@@ -173,7 +168,7 @@ export default function Solver() {
                 inputMode="decimal"
                 min="0"
                 step="any"
-                placeholder={k === 'kcal_max' || k === 'protein_min' ? 'settings' : 'none'}
+                placeholder={k === 'kcal_max' ? 'usual share' : 'none'}
                 value={limits[k]}
                 onChange={(e) => setLimits({ ...limits, [k]: e.target.value })}
               />
@@ -182,7 +177,7 @@ export default function Solver() {
         </div>
         <div className="actions">
           <button className="button primary" disabled={busy}>
-            {busy ? 'Solving…' : 'Solve'}
+            {busy ? 'Finding…' : 'Find meals'}
           </button>
           {result && (
             <button type="button" className="button" disabled={busy} onClick={() => run(shown)}>
@@ -196,47 +191,47 @@ export default function Solver() {
       {result && (
         <>
           <p className="muted small">
-            Limits: ≤ {result.limits.kcal_max} kcal, ≥ {result.limits.protein_min} g protein
-            {result.limits.fibre_min !== null && `, ≥ ${result.limits.fibre_min} g fibre`}
-            {result.limits.carbs_max !== null && `, ≤ ${result.limits.carbs_max} g carbs`}
+            Up to {result.limits.kcal_max} kcal
+            {result.limits.protein_min > 0 && `, at least ${result.limits.protein_min} g protein`}
+            {result.limits.fibre_min !== null && `, at least ${result.limits.fibre_min} g fibre`}
+            {result.limits.carbs_max !== null && `, up to ${result.limits.carbs_max} g carbs`}
             <br />
-            Tried {result.tried} combos, {result.candidates.length} fit
-            {rejected.length > 0 && ` · misses: ${rejected.map(([k, v]) => `${k} ×${v}`).join(', ')}`}
+            {result.candidates.length} of {result.tried} combinations fit
+            {rejected.length > 0 && `. Most missed: ${rejected.map(([k, v]) => `${k} (${v})`).join(', ')}`}
           </p>
           {result.candidates.length === 0 && (
-            <p className="card">No combination fit. Loosen a limit or add ingredients for this meal.</p>
+            <p className="card">Nothing fits. Loosen a limit, or add foods for this meal.</p>
           )}
           <ul className="list">
             {result.candidates.map((c) => (
               <li key={comboKey(c)} className="row">
-                <table className="portions">
-                  <tbody>
-                    {c.portions.map((p) => (
-                      <tr key={p.id}>
-                        <td>{p.name}</td>
-                        <td className="num">
-                          <b>{p.grams} g</b>
-                        </td>
-                        <td className="num muted small">{p.protein_g} g P</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                {c.portions.map((p) => (
+                  <Bar
+                    key={p.id}
+                    name={short(p.name)}
+                    share={p.grams / Math.max(...c.portions.map((x) => x.grams))}
+                    color={p.category === 'protein' ? markColor(p) : undefined}
+                  >
+                    {grams(p.grams)}
+                  </Bar>
+                ))}
                 <div className="metrics">
                   <span>
                     <b>{c.totals.kcal}</b> kcal
                   </span>
                   <span>
-                    <b>{c.totals.protein_g}</b> g P
+                    <b>{c.totals.protein_g} g</b> protein
                   </span>
                   <span>
-                    <b>₹{c.totals.cost_inr}</b>
+                    <b>{rupees(c.totals.cost_inr)}</b>
                   </span>
-                  <span>{c.totals.grams} g</span>
+                  <span>
+                    <b>{c.totals.grams} g</b> of food
+                  </span>
                 </div>
                 <div className="muted small">
-                  carbs {c.totals.carbs_g} g · fat {c.totals.fat_g} g · fibre {c.totals.fibre_g} g ·
-                  raw/dry grams
+                  Carbs {c.totals.carbs_g} g, fat {c.totals.fat_g} g, fibre {c.totals.fibre_g} g. Raw or
+                  dry weight.
                 </div>
                 <RecipeDraft mealType={solvedFor} candidate={c} />
               </li>

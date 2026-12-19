@@ -3,7 +3,7 @@
 CLAUDE.md requires every magic number and model name to live in one place, each with a
 comment on why. Values are read from the environment (and backend/.env via python-dotenv).
 Decisions: docs/decisions/0001-backend-stack-and-db.md; solver values: 0005, 0006, 0007;
-LLM values: 0009, 0010; menu values: 0011, 0012; product judge: 0013, 0014;
+LLM values: 0009, 0010; menu values: 0012, 0021, 0022; product judge: 0013, 0014;
 recipe import: 0015, 0016, 0017; hosting: 0019; auth and rate limit: 0020
 """
 
@@ -37,10 +37,16 @@ CORS_ORIGINS = [
 APP_TOKEN = os.getenv("APP_TOKEN", "")
 
 SEED_CSV = REPO_ROOT / "data" / "ingredients_seed.csv"
+# The starting dish book (decision 0022). New ingredients get dishes written by the LLM.
+DISHES_CSV = REPO_ROOT / "data" / "dishes_seed.csv"
 
 # Allowed values for ingredient fields. Fixed lists, so they're validated, not stored in a table.
 ROLES = ("base", "bridge", "flavour")
 MEAL_TAGS = ("breakfast", "lunch", "dinner", "snack")
+# The meals the weekly menu plans. A "snack" row in the menu is the day's bridge: whey, curd or a
+# packaged product, added only when the three meals fall short (decision 0022).
+MAIN_MEALS = ("breakfast", "lunch", "dinner")
+BRIDGE_MEAL = "snack"
 # What kind of food an ingredient is, used by the solver's candidate generator to build
 # "1 protein + 1 carb + 2 vegetables + optional fat" meals (decision 0007).
 CATEGORIES = ("protein", "carb", "vegetable", "fat", "other")
@@ -56,45 +62,25 @@ ATWATER_FAT = 9
 # carbs stay mostly inside it. Measured relative to the estimate; exactly 15% passes.
 KCAL_TOLERANCE = 0.15
 
-# Placeholder per-meal limits, written to the settings row only when it does not exist yet.
-# They are rough starting points for a ~2000 kcal/day vegetarian plan; edit them to your real
-# targets (a settings UI comes in a later phase). Seeding never overwrites them once set.
+# My limits, written to the settings row only when it does not exist yet. Seeding never
+# overwrites them once set; change them in the database (there is no settings page).
 DEFAULT_SETTINGS = {
-    "breakfast_kcal_max": 450,
-    "breakfast_protein_min": 20,
-    "lunch_kcal_max": 650,
-    "lunch_protein_min": 30,
-    "dinner_kcal_max": 600,
-    "dinner_protein_min": 30,
-    "snack_kcal_max": 250,
-    "snack_protein_min": 10,
-    # INR per day across all meals; a guess for home cooking in Pune, adjust to taste.
-    # The weekly menu budget is 7 x this (decision 0012).
-    "daily_budget_inr": 250,
-    # Daily limits for the weekly menu (decision 0012). 100 g protein is ~1.4 g/kg for a
-    # ~70 kg adult, deliberately above the 90 g sum of the meal floors so the menu has to
-    # reach for higher-protein recipes or a bridge item. 1950 kcal = the sum of the meal caps.
-    "daily_protein_min": 100,
-    "daily_kcal_max": 1950,
+    # Per-meal columns are no longer used (decision 0021: only daily totals matter). They stay
+    # in the table because there are no migrations (0001); these values change nothing.
+    **{f"{m}_kcal_max": 1650 for m in MEAL_TAGS},
+    **{f"{m}_protein_min": 0 for m in MEAL_TAGS},
+    # INR per day, whey included. At 250 some test days missed the protein floor; at 280 none did
+    # (decision 0022). The weekly menu budget is 6 x this.
+    "daily_budget_inr": 280,
+    # Least protein a day may have, and the most kcal (decision 0022). The planner aims higher,
+    # at DAILY_PROTEIN_AIM.
+    "daily_protein_min": 130,
+    "daily_kcal_max": 1650,
 }
+# What each day aims for above the floor. Not a settings column: there are no migrations (0001).
+DAILY_PROTEIN_AIM = 150
 
 # Solver (decisions 0005, 0006).
-# Default (min_g, max_g) raw/dry grams for an ingredient the generator picks, by category.
-# min_g makes the ingredient actually show up on the plate; max_g keeps portions realistic so the
-# solver can't "solve" a meal with 400 g of spinach. Mins are low enough that the sum of minimums
-# (30 + 20 + 2 x 50 + 5 = 155 g) stays well under every placeholder kcal cap.
-CATEGORY_GRAMS = {
-    # 30 g dry dal / soya or 30 g paneer is a small but real serving; 200 g paneer is a big one.
-    "protein": (30, 200),
-    # 20 g dry grain is ~1 small roti; 150 g dry rice (~450 g cooked) is the most I'd ever eat.
-    "carb": (20, 150),
-    # 50 g is a handful; 250 g of one vegetable is a large bowl.
-    "vegetable": (50, 250),
-    # 5 g = one teaspoon of oil; 20 g covers a spoon of peanut butter or a handful of nuts.
-    "fat": (5, 20),
-    # Garlic, ginger, whey are never sampled by the generator; bounds only for completeness.
-    "other": (0, 30),
-}
 # How many feasible candidates POST /solve returns when the request doesn't say.
 SOLVER_DEFAULT_N = 5
 # Samples tried before giving up. Each costs one CBC run (two if infeasible, for the elastic
@@ -124,6 +110,21 @@ LLM_TIMEOUT_S = 60
 # One fixes most slips; more just burns time and money on a model that isn't following.
 LLM_FIX_RETRIES = 1
 
+# Writing dishes for new ingredients (decision 0022).
+# Dishes asked for per new food: enough that its turn is a surprise, few enough to read.
+DISHES_PER_FOOD = 6
+# New foods covered in one call; the rest wait for the next plan. Keeps the reply short enough to
+# arrive within DISH_TIMEOUT_S.
+DISH_FOODS_PER_CALL = 5
+DISH_EFFORT = "low"
+# 30 dishes are ~6 000 tokens; generous so the JSON is never cut off.
+DISH_MAX_TOKENS = 16000
+# Longer than LLM_TIMEOUT_S: five foods are 30 dishes (one food took 8 s). Not retried: the week is
+# planned without them and they're asked for again next time, so a long wait buys nothing.
+DISH_TIMEOUT_S = 90
+DISH_MIN_STEPS = 2
+DISH_MAX_STEPS = 6
+
 # Recipes (decision 0008).
 # Totals sent back by the phone must match a fresh recompute from the database within this.
 # Both sides round to 0.1 (macros) / 0.01 (INR) from the same formula, so any real difference
@@ -135,33 +136,150 @@ RECIPE_MIN_STEPS = 3
 RECIPE_MAX_STEPS = 12
 RECIPE_MAX_PREP_MINUTES = 180
 
-# Weekly menu (decisions 0011, 0012).
-# Usable recipes per meal type before the solver tops the pool up. 7 fill a week exactly with
-# no slack; 10 leaves room for the protein-rotation rule, the budget and a swap.
-MENU_MIN_POOL = 10
-# Main protein sources needed per meal type: with only one, "not the same protein on
-# consecutive days" can't be met.
-MENU_MIN_PROTEINS = 2
-# Solver objective for topping the pool up: the daily floor sits above the sum of meal
-# floors, so new meals should carry as much protein as their kcal cap allows.
-MENU_GENERATE_OBJECTIVE = "protein"
-# Cost of 1 g of daily protein shortfall in the menu objective. Variety adds at most 28
-# random weights < 1 each, so 100 per gram means protein always wins over variety.
-MENU_SHORTFALL_PENALTY = 100
-# Objective cost of one bridge step (BRIDGE_ROUND_G grams) in the menu. Far below the
-# shortfall penalty (5 g whey closes 4 g protein = 400), so a gap is always closed when it can
-# be; about one variety weight, so a higher-protein recipe swap is preferred over a scoop.
-MENU_BRIDGE_STEP_WEIGHT = 1
-# Bridge suggestions are rounded up to 5 g: about what a kitchen scale or a scoop line shows,
-# and never below what's needed.
-BRIDGE_ROUND_G = 5
+# Weekly menu (decisions 0012, 0021, 0022).
+# (min, usual, max) raw/dry grams of a food in one dish: the planner stays as close to "usual"
+# as the day's totals allow. Foods not listed use `planner.portion_for`.
+PORTION_GRAMS = {
+    "Paneer (full fat)": (50, 80, 120),
+    "Low-fat paneer": (80, 120, 180),
+    # More than 70 g dry in one dish is a chore to finish.
+    "Soya chunks (dry)": (30, 50, 70),
+    # One pack is 200 g; under 100 g it disappears in the dish.
+    "Tofu (firm)": (100, 160, 250),
+    # Dry dal, beans, besan: 80 g is already a very large bowl once cooked. Allowing 100 g gave
+    # days with 200 g of dry pulses (decision 0022).
+    "Moong dal (dry)": (40, 60, 80),
+    "Toor dal (dry)": (40, 60, 80),
+    "Chana dal (dry)": (40, 60, 80),
+    "Masoor dal (dry)": (40, 60, 80),
+    "Rajma (dry)": (40, 60, 80),
+    "Kabuli chana (dry)": (40, 60, 80),
+    "Besan": (40, 55, 80),
+    # Two to four whole eggs.
+    "Eggs": (100, 150, 200),
+    "Hung curd (home-made)": (30, 50, 100),
+    "Curd (whole milk)": (50, 100, 200),
+    "Milk (toned)": (100, 200, 300),
+    "Milk (low fat)": (100, 200, 300),
+    # Grains are a side here, not the meal: one roti or a small bowl is enough.
+    "Wheat atta": (30, 50, 80),
+    "Rice (white)": (30, 45, 70),
+    "Brown rice": (30, 45, 70),
+    "Quinoa": (30, 40, 60),
+    "Rolled oats": (20, 30, 50),
+    "Muesli (Yogabar)": (30, 50, 60),
+    "Poha (flattened rice)": (30, 40, 60),
+    "Sooji (semolina)": (20, 35, 50),
+    "Potato": (60, 100, 150),
+    "Banana": (50, 100, 120),
+    "Green peas": (30, 50, 80),
+    "Sweet corn": (30, 50, 80),
+    "Onion": (30, 50, 80),
+    "Carrot": (40, 60, 100),
+    "Capsicum": (40, 70, 120),
+    "Peanuts": (5, 10, 15),
+    "Peanut butter": (10, 15, 20),
+    # A teaspoon, two at most.
+    "Cooking oil": (5, 5, 10),
+    "Garlic": (5, 5, 5),
+    "Ginger": (5, 5, 5),
+}
+CATEGORY_PORTIONS = {
+    # Only for protein foods with no protein or kcal value; see BASE_MAX_PROTEIN_G.
+    "protein": (30, 60, 150),
+    "carb": (30, 50, 80),
+    # A handful, a normal helping, a large bowl.
+    "vegetable": (60, 100, 150),
+    # Nuts, seeds, oil: a teaspoon to a heaped spoon; calorie-dense, so kept small.
+    "fat": (5, 10, 15),
+    "other": (5, 5, 30),
+}
+# Portion of a protein food I add later, worked out from its own numbers: the largest helping
+# gives this much protein or this many kcal, whichever comes first. Lands near the hand-set
+# portions above (soya 58 g, tofu 200 g, dal about 85 g).
+BASE_MAX_PROTEIN_G = 30
+BASE_MAX_KCAL = 300
+# Smallest and usual helping as shares of that largest one.
+BASE_PORTION_SHARES = (0.5, 0.75)
+# The planner weighs food in 5 g steps: what a kitchen scale shows without fuss.
+PLAN_STEP_G = 5
+# Foods that come in whole units: grams of one.
+UNIT_GRAMS = {"Eggs": 50}
+# Whole servings of a packaged product one dish may use.
+MAX_SERVINGS_PER_DISH = 2
+# Foods I make from something I buy: (what to buy, grams of it per gram made). 1 litre of milk
+# gives about 400 g of hung curd (estimate; weigh a batch). Used by the shopping list.
+HOME_MADE = {"Hung curd (home-made)": ("Milk (low fat)", 2.5)}
+
+# Bridges: what may top up a day, as (min, max) grams a day. Other `bridge` foods use one serving.
+# One scoop of whey a day at most (my choice): 36 g = one SuperYou scoop. Curd: 250 g is a big
+# bowl and already takes over half a litre of milk.
+BRIDGE_PORTIONS = {"SuperYou protein": (36, 36), "Hung curd (home-made)": (100, 250)}
+# Curd is weighed in these steps; whey and packaged products are whole servings.
+BRIDGE_STEP_G = 25
+# Serving of a bridge product whose serving size I haven't entered: a typical small pack.
+BRIDGE_DEFAULT_SERVING_G = 30
+# Packaged snacks a day, besides whey and curd.
+BRIDGE_MAX_SNACKS = 1
+# Import page: the scoop it assumes a day already contains.
+BRIDGE_MAX_G = 36
+
+# No eggs on Thursdays (date.weekday(): Monday = 0). Matched as whole words, so "eggplant" is fine.
+EGG_WORDS = ("egg", "eggs")
+EGG_FREE_WEEKDAY = 3
+# Days planned from Monday: Monday to Saturday, never Sunday.
+WEEK_DAYS = 6
+# Big beans are heavy: at most one dish of them a day. Matched anywhere in the name.
+BEAN_WORDS = ("rajma", "chana (dry)", "bean", "chickpea", "lobia")
+# A base is "dense" from this many grams of protein per 100 kcal: soya (15), low-fat paneer (15)
+# and tofu (10) are; eggs (9) and dal (7) aren't. Every day needs at least one.
+DENSE_PROTEIN_PER_100KCAL = 9.5
+# Share of days that use two dense bases instead of one. Two raises protein and cuts the amount
+# of dal; always using two would mean soya, tofu and paneer on four days each.
+TWO_DENSE_SHARE = 0.6
+# One base (soya, eggs, a dal) on at most this many of the six days.
+MENU_BASE_MAX_DAYS = 4
+# A dish normally comes back after REPEAT_DAYS (14). If removed dishes leave too few, it may come
+# back after this many, never sooner.
+MENU_REPEAT_MIN_DAYS = 7
+# Draws of three dishes per day before settling for the closest day found.
+MENU_DAY_TRIES = 12
+# CBC seconds per day. Days normally solve in well under 0.1 s; this only stops a rare slow one
+# from hanging the phone on Render's small CPU.
+MENU_SOLVE_LIMIT_S = 5
+# Days since a base was last eaten count up to this; longer makes no difference to its turn.
+BASE_REST_DAYS = 5
+# My ratings, as how likely a dish or food is to be drawn. "never" leaves the mix.
+RATING_WEIGHT = {"more": 2.5, "normal": 1.0, "less": 0.3, "never": 0.0}
+# Product check: random days it is tried on, and the share that must work for "fits" and
+# "sometimes". 10 days keeps it to a few seconds on Render.
+FIT_DAYS = 10
+FIT_YES_SHARE = 0.8
+FIT_SOMETIMES_SHARE = 0.3
+# Solver page default kcal cap per meal, as a share of the day: a starting point, not a rule.
+MEAL_KCAL_SHARE = {"breakfast": 0.25, "lunch": 0.3, "dinner": 0.3, "snack": 0.15}
+# Import verdict: protein per 100 kcal the rest of a day can realistically reach. A recipe
+# "fits" if the other meals could still bring the day to my totals at this density. Measured on 48
+# planned days without the scoop: the other two meals plus curd give 8.2 at the median.
+DAY_REST_PROTEIN_PER_100KCAL = 8
+# Import verdict: most of a day's budget one meal may take and still leave the other meals.
+MEAL_MAX_BUDGET_SHARE = 0.5
+# Import tweaks: serving sizes tried, as shares of its kcal. A smaller serving needs less
+# protein, so shrinking can fix what swapping grams at full size can't. 0.5 = TWEAK_MIN_FRACTION.
+DAY_TWEAK_KCAL_SHARES = (1.0, 0.85, 0.7, 0.55)
 # Shopping list rounds each item's weekly grams up to this step: shops sell loose produce
 # and packs roughly in 50 g steps, and rounding up means never running short.
 SHOPPING_ROUND_G = 50
+# A week whose shopping list, rounded up, is over budget is planned again with a tighter daily
+# budget (decision 0024). Tries: nearly every week needs 2-4, and each takes about 0.3 s.
+BUDGET_TRIES = 8
+# The daily budget is never tightened below this share of mine: cheaper days start to miss protein.
+BUDGET_MIN_SHARE = 0.75
 
 # Packaged-product judge (decisions 0013, 0014). All values per 100 g as printed on the label
 # unless stated. Order: any REJECT line -> reject; all BASE lines -> base; else it must work as
-# a bridge (one serving closes part of the protein gap inside the snack kcal cap) or it's rejected.
+# a bridge (one serving closes part of the protein gap within BRIDGE_MAX_SERVING_KCAL) or it's
+# rejected.
 # Protein density. 8 g/100 kcal: tofu is ~10, soya ~15, Greek yogurt ~10; paneer (6.8) and dal
 # (~7) fall just under, which is right for a *packaged* base: it should beat home staples.
 BASE_MIN_PROTEIN_PER_100KCAL = 8
@@ -189,6 +307,8 @@ REJECT_COST_PER_10G_PROTEIN = 40
 # A bridge serving must add at least this much protein, or it doesn't close a gap worth a
 # packet: 5 g is half a scoop of whey and about what one extra meal-floor miss is.
 BRIDGE_MIN_SERVING_PROTEIN_G = 5
+# A bridge serving above this is a meal, not a top-up: about a seventh of my 1650 kcal day.
+BRIDGE_MAX_SERVING_KCAL = 250
 # Markers of industrial processing, matched case-insensitively as whole words in the ingredient
 # text. Any one means "not base". Sugars and starches that exist only in processed food,
 # industrial fats, intense sweeteners, flavour enhancers (MSG 621, ribonucleotides 627/631/635)
@@ -284,9 +404,12 @@ DENSITY_G_PER_ML = {
     "Kabuli chana (dry)": 0.8,  # 1 cup ~ 190 g
     "Soya chunks (dry)": 0.2,  # light and airy, 1 cup ~ 50 g
     "Paneer (full fat)": 0.63,  # cubed, 1 cup ~ 150 g
+    "Low-fat paneer": 0.63,
     "Tofu (firm)": 0.63,  # cubed, as paneer
     "Curd (whole milk)": 1.03,
+    "Hung curd (home-made)": 1.05,
     "Milk (toned)": 1.03,
+    "Milk (low fat)": 1.03,
     "Peanuts": 0.6,  # 1 cup ~ 145 g
     "Peanut butter": 1.07,  # 1 tbsp ~ 16 g
     "Chia seeds": 0.68,  # 1 tbsp ~ 10 g
@@ -310,7 +433,7 @@ DENSITY_G_PER_ML = {
     "Potato": 0.63,  # cubed
     "Garlic": 0.57,  # minced, 1 tbsp ~ 8.5 g
     "Ginger": 0.4,  # grated, 1 tbsp ~ 6 g
-    "Whey protein (generic)": 0.4,
+    "SuperYou protein": 0.4,
 }
 # Fallback when an ingredient has no density entry (the result carries a warning). Dry
 # proteins (dals) and grains sit around 0.7-0.85, chopped vegetables around 0.5, fats ~0.9.
@@ -325,6 +448,7 @@ CATEGORY_DENSITY_G_PER_ML = {
 # Medium size; no entry means I type the grams (no guess).
 PIECE_GRAMS = {
     "Onion": {"piece": 110},
+    "Eggs": {"piece": 50},
     "Tomato": {"piece": 100},
     "Potato": {"piece": 150},
     "Carrot": {"piece": 60},
@@ -338,8 +462,9 @@ PIECE_GRAMS = {
     "Bottle gourd": {"piece": 700},
     "Garlic": {"clove": 4, "piece": 30},  # a "piece" of garlic is a whole bulb
     "Ginger": {"inch": 8, "piece": 8},
-    "Whey protein (generic)": {"scoop": 30, "piece": 30},
+    "SuperYou protein": {"scoop": 36, "piece": 36},
     "Paneer (full fat)": {"slice": 25},
+    "Low-fat paneer": {"slice": 25},
     "Tofu (firm)": {"slice": 25},
 }
 # Size words on a counted item ("1 large onion"). +-30-40 % is the usual spread around medium.

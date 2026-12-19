@@ -42,4 +42,9 @@ Ghee,flavour,fat,breakfast;lunch;dinner;snack,900,0,0,100,0,650,cap small quanti
 Butter,flavour,fat,breakfast;lunch;dinner;snack,717,0.9,0.1,81,0,550,
 Garlic,flavour,other,lunch;dinner,149,6.4,33,0.5,2.1,200,
 Ginger,flavour,other,lunch;dinner;breakfast,80,1.8,18,0.8,2,150,
-Whey protein (generic),bridge,other,breakfast;snack,400,80,6,6,0,2200,PLACEHOLDER: replace with your brand's label values
+Milk (low fat),base,protein,breakfast;snack,50,3.6,5.5,1.5,0,65,per 100 ml from the label (1 ml counted as 1 g); price PLACEHOLDER
+Muesli (Yogabar),base,carb,breakfast;snack,386,23,53,9,8,600,"kcal and protein from my portion (50 g = 193 kcal, 11.5 g); carbs, fat, fibre and price PLACEHOLDER"
+SuperYou protein,bridge,other,breakfast;snack,389,75,11,5,0,2500,"kcal and protein from my scoop (36 g = 140 kcal, 27 g); carbs, fat and price PLACEHOLDER"
+Low-fat paneer,base,protein,breakfast;lunch;dinner,170,25,4,6,0,450,from the label; price PLACEHOLDER
+Hung curd (home-made),base,protein,breakfast;lunch;dinner;snack,84,8.1,4.5,3.8,0,162.5,ESTIMATE from my milk label: 1 litre gives about 400 g and keeps 90% of the protein; weigh a batch to check (decision 0022)
+Eggs,base,protein,breakfast;lunch;dinner,143,12.6,0.7,9.5,0,140,"whole egg without shell, about 50 g each; price approx INR 7 an egg"

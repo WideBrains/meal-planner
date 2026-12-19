@@ -1,10 +1,12 @@
-// Add / edit one ingredient. One form for both: route /ingredients/new or /ingredients/:id.
+// Add / edit one ingredient. One form for both: route /ingredients/new or /kitchen/:id/edit.
+// Serving size and how often I want it are preferences, saved separately (decision 0022).
 // The kcal warning comes back from the API after saving (decision 0004): if there is one, the
 // form stays open so I can fix the value or leave it; saving is never blocked by it.
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { apiGet, apiSend } from '../api.js'
-import { CATEGORIES, MEAL_TAGS, ROLES } from './Ingredients.jsx'
+import { CATEGORIES, MEAL_TAGS, ROLES, cap } from '../foods.js'
+import { Back } from '../ui.jsx'
 
 const NUMBERS = [
   ['kcal', 'kcal'],
@@ -42,6 +44,7 @@ export default function IngredientForm() {
   const isNew = id === undefined
   const navigate = useNavigate()
   const [form, setForm] = useState(isNew ? EMPTY : null)
+  const [pref, setPref] = useState({ serving_g: '', rating: 'normal' })
   const [warnings, setWarnings] = useState([])
   const [error, setError] = useState(null)
   const [saving, setSaving] = useState(false)
@@ -56,6 +59,9 @@ export default function IngredientForm() {
         setForm(Object.fromEntries(Object.keys(EMPTY).map((k) => [k, ing[k]])))
         setWarnings(ing.warnings)
       })
+      .catch((e) => setError(e.message))
+    apiGet(`/ingredients/${id}/pref`)
+      .then((p) => setPref({ serving_g: p.serving_g ?? '', rating: p.rating }))
       .catch((e) => setError(e.message))
   }, [id, isNew])
 
@@ -76,13 +82,18 @@ export default function IngredientForm() {
       const saved = isNew
         ? await apiSend('POST', '/ingredients', toBody(form))
         : await apiSend('PUT', `/ingredients/${id}`, toBody(form))
+      await apiSend('PUT', `/ingredients/${saved.id}/pref`, {
+        serving_g: pref.serving_g === '' ? null : Number(pref.serving_g),
+        rating: pref.rating,
+      })
       if (saved.warnings.length === 0) {
-        navigate('/ingredients')
+        // Replace: Back from the food should not reopen the form.
+        navigate(`/kitchen/${saved.id}`, { replace: true })
         return
       }
       setWarnings(saved.warnings)
       // Saved with a warning: move a new item onto its edit URL so a fix is an update.
-      if (isNew) navigate(`/ingredients/${saved.id}`, { replace: true })
+      if (isNew) navigate(`/kitchen/${saved.id}/edit`, { replace: true })
     } catch (err) {
       setError(err.message)
     } finally {
@@ -94,7 +105,7 @@ export default function IngredientForm() {
     if (!window.confirm(`Delete "${form.name}"? This cannot be undone.`)) return
     try {
       await apiSend('DELETE', `/ingredients/${id}`)
-      navigate('/ingredients')
+      navigate('/kitchen')
     } catch (err) {
       setError(err.message)
     }
@@ -103,8 +114,11 @@ export default function IngredientForm() {
   if (form === null) return error ? <p className="error">{error}</p> : <p>Loading…</p>
 
   return (
-    <form className="card form" onSubmit={save}>
-      <h1>{isNew ? 'Add ingredient' : 'Edit ingredient'}</h1>
+    <form className="form" onSubmit={save}>
+      <div>
+        <Back />
+        <h1>{isNew ? 'Add a food' : 'Edit food'}</h1>
+      </div>
 
       {warnings.length > 0 && (
         <div className="warning">
@@ -124,10 +138,12 @@ export default function IngredientForm() {
       </label>
 
       <label>
-        Role
+        What it's for
         <select value={form.role} onChange={set('role')}>
-          {ROLES.map((r) => (
-            <option key={r}>{r}</option>
+          {ROLES.map(([r, text]) => (
+            <option key={r} value={r}>
+              {text}
+            </option>
           ))}
         </select>
       </label>
@@ -139,28 +155,31 @@ export default function IngredientForm() {
             Choose…
           </option>
           {CATEGORIES.map((c) => (
-            <option key={c}>{c}</option>
+            <option key={c} value={c}>
+              {cap(c)}
+            </option>
           ))}
         </select>
       </label>
 
       <fieldset>
-        <legend>Meal tags</legend>
+        <legend>Good for</legend>
         <div className="chips">
           {MEAL_TAGS.map((t) => (
             <button
               key={t}
               type="button"
-              className={form.meal_tags.includes(t) ? 'chip active' : 'chip'}
+              className="chip"
+              aria-pressed={form.meal_tags.includes(t)}
               onClick={() => toggleTag(t)}
             >
-              {t}
+              {cap(t)}
             </button>
           ))}
         </div>
       </fieldset>
 
-      <p className="muted small">Per 100 g, raw/dry weight unless notes say otherwise.</p>
+      <p className="muted small">Per 100 g, raw or dry weight unless your notes say otherwise.</p>
       <div className="grid2">
         {NUMBERS.map(([k, label]) => (
           <label key={k}>
@@ -178,6 +197,29 @@ export default function IngredientForm() {
         ))}
       </div>
 
+      <div className="grid2">
+        <label>
+          Serving size (g)
+          <input
+            type="number"
+            inputMode="numeric"
+            min="1"
+            step="1"
+            placeholder="only if it has a fixed one"
+            value={pref.serving_g}
+            onChange={(e) => setPref({ ...pref, serving_g: e.target.value })}
+          />
+        </label>
+        <label>
+          How often
+          <select value={pref.rating} onChange={(e) => setPref({ ...pref, rating: e.target.value })}>
+            <option value="more">More</option>
+            <option value="normal">Normal</option>
+            <option value="less">Less</option>
+            <option value="never">Never</option>
+          </select>
+        </label>
+      </div>
       <label>
         Notes
         <input value={form.notes} onChange={set('notes')} />
@@ -187,7 +229,7 @@ export default function IngredientForm() {
         <button className="button primary" disabled={saving}>
           {saving ? 'Saving…' : 'Save'}
         </button>
-        <button type="button" className="button" onClick={() => navigate('/ingredients')}>
+        <button type="button" className="button" onClick={() => (warnings.length > 0 && !isNew ? navigate(`/kitchen/${id}`) : navigate(-1))}>
           {warnings.length > 0 && !isNew ? 'Done' : 'Cancel'}
         </button>
         {!isNew && (

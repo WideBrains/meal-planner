@@ -1,7 +1,7 @@
 """Packaged-product judge: label values in, verdict (base / bridge / reject) out, all in code.
 
 Pure functions and pydantic models, no database and no network, so the scoring is unit
-tested. main.py loads the snack kcal cap from settings and calls `judge`; app/llm.py reads
+tested. main.py calls `judge` with the serving kcal cap from config; app/llm.py reads
 label photos into `LabelRead` and writes red flags + an explanation, which are checked here
 (`check_product_notes`) and never change the verdict. Thresholds: app/config.py.
 Decisions: docs/decisions/0013-product-scoring-rules.md,
@@ -160,11 +160,11 @@ def metrics(label: LabelIn) -> Metrics:
     )
 
 
-def judge(label: LabelIn, snack_kcal_max: float) -> Judgement:
+def judge(label: LabelIn, serving_kcal_max: float) -> Judgement:
     """Base, bridge or reject, with the reason for every failed line (decision 0013).
 
     Approach: fixed rules, checked in order: reject lines; then base lines; then the bridge
-    test (a serving gives >= BRIDGE_MIN_SERVING_PROTEIN_G protein within the snack kcal cap).
+    test (a serving gives >= BRIDGE_MIN_SERVING_PROTEIN_G protein within the serving kcal cap).
     The gap a bridge closes is always the daily protein floor: it's the only daily gap the
     settings define. Rejected: a weighted score (hides why, lets one good figure buy back a
     bad one); LLM flags in the verdict (not reproducible).
@@ -217,10 +217,10 @@ def judge(label: LabelIn, snack_kcal_max: float) -> Judgement:
             f"one {label.serving_g:g} g serving gives {m.serving_protein_g:g} g protein, "
             f"less than {BRIDGE_MIN_SERVING_PROTEIN_G} g"
         )
-    if m.serving_kcal > snack_kcal_max:
+    if m.serving_kcal > serving_kcal_max:
         no_bridge.append(
             f"one {label.serving_g:g} g serving is {m.serving_kcal:g} kcal, "
-            f"above the {snack_kcal_max:g} kcal snack cap"
+            f"above the {serving_kcal_max:g} kcal serving cap"
         )
     if no_bridge:
         return Judgement(verdict="reject", reasons=not_base + no_bridge, gap=None, metrics=m)
@@ -228,7 +228,7 @@ def judge(label: LabelIn, snack_kcal_max: float) -> Judgement:
     gap = (
         f"protein: one {label.serving_g:g} g serving adds {m.serving_protein_g:g} g protein "
         f"for {m.serving_kcal:g} kcal and ₹{m.serving_cost_inr:g}, "
-        f"within the {snack_kcal_max:g} kcal snack cap"
+        f"within the {serving_kcal_max:g} kcal serving cap"
     )
     return Judgement(verdict="bridge", reasons=not_base, gap=gap, metrics=m)
 
