@@ -419,7 +419,8 @@ def plan_days(
         ]
         must_bridge = must if any(b.food.id == must for b in allowed) else None
         best, drawn = None, False
-        for _ in range(MENU_DAY_TRIES):
+        # With every dish already chosen (undo, all locked) another draw would be the same day.
+        for _ in range(MENU_DAY_TRIES if len(held) < len(MAIN_MEALS) else 1):
             ideas = _draw(
                 rng,
                 book,

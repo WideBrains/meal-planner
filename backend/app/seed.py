@@ -27,6 +27,8 @@ from app.validation import IngredientIn, parse_csv
 # Foods I dropped. Removed from databases seeded earlier, or rated "never" if an old recipe
 # still uses them.
 RETIRED_FOODS = ("Whey protein (generic)", "High-protein atta (MillD)")
+# old name -> (new name, price): foods renamed after databases were already seeded.
+RENAMED_FOODS = {"SuperYou protein": ("Whey scoop", 0.0)}  # I get it for free
 
 
 def upsert_ingredients(db: Session, rows: list[IngredientIn]) -> tuple[int, int]:
@@ -58,6 +60,22 @@ def seed_ingredients(db: Session, csv_path: Path) -> tuple[int, int]:
         lines = "\n".join(f"  row {e['row']}: {e['error']}" for e in errors)
         raise ValueError(f"{csv_path} has invalid rows, nothing imported:\n{lines}")
     return upsert_ingredients(db, rows)
+
+
+def rename_foods(db: Session) -> None:
+    """Give renamed foods their new name and price, keeping their id, ratings and menus.
+
+    Runs at startup and before seeding, so a database seeded earlier never ends up with both
+    names. Planned meals store their cost, so the price change is taken off them too.
+    """
+    for old, (new, price) in RENAMED_FOODS.items():
+        food = db.scalar(select(Ingredient).where(Ingredient.name == old))
+        if food is None or db.scalar(select(Ingredient).where(Ingredient.name == new)):
+            continue
+        for item in db.scalars(select(RecipeItem).where(RecipeItem.ingredient_id == food.id)):
+            change = (price - food.price_inr_per_kg) * item.grams / 1000
+            item.recipe.cost_inr = max(0.0, round(item.recipe.cost_inr + change, 2))
+        food.name, food.price_inr_per_kg = new, price
 
 
 def retire_foods(db: Session) -> None:
@@ -119,6 +137,8 @@ def seed_settings(db: Session, reset: bool = False) -> bool:
 def main() -> None:
     init_db()
     with SessionLocal() as db:
+        rename_foods(db)
+        db.flush()
         inserted, updated = seed_ingredients(db, SEED_CSV)
         db.flush()
         retire_foods(db)

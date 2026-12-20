@@ -125,7 +125,8 @@ PRODUCT_SYSTEM = "\n".join(
         "the ingredient list and reason is one short sentence. Return an empty list if none.",
         # No digits: every figure on screen comes from code; a number in prose could disagree.
         "explanation: two to four plain sentences on why the product got this verdict and "
-        "how to use it. Do not write any numbers or digits; the figures are shown separately.",
+        "how to use it. Do not write any numbers or digits; the figures are shown separately. "
+        "Mention price only if one of the reasons is about it.",
     ]
 )
 
@@ -265,10 +266,10 @@ INSIGHTS_SYSTEM = "\n".join(
         "Every number you write must be copied exactly from the data, as written there. Do not "
         "round, add, subtract, compare as percentages or compute anything. If a point needs a "
         "number that is not in the data, make it without a number.",
-        # Useful content: patterns and the cheaper protein options, not a list of every figure.
-        "Point out what stands out: the most expensive or lowest-protein meal type, limits that "
-        "were missed and on which days, and cheaper protein sources that are not used yet "
-        "(used is false).",
+        # Useful content: patterns, not a list of every figure. Money stays out of the app unless
+        # something is over budget (0025).
+        "Point out what stands out: the lowest-protein meal type, foods that come up often, and "
+        "limits that were missed and on which days.",
         # Keep it about the plan; no health claims the data can't support.
         "Do not give medical advice or invent foods that are not in the data.",
     ]

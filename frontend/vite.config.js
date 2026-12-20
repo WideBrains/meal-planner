@@ -8,5 +8,7 @@ export default defineConfig(({ mode }) => {
   return {
     base: env.VITE_BASE || '/',
     plugins: [react()],
+    // Shown in Settings, so I can tell which version the phone has.
+    define: { __BUILT__: JSON.stringify(new Date().toISOString()) },
   }
 })

@@ -2,7 +2,7 @@
 // the network is flaky. Never touches API calls (another origin): menus and numbers always
 // come fresh from the backend. Decision: docs/decisions/0019-hosting-and-pwa.md
 // Bump CACHE to drop everything cached by an older worker.
-const CACHE = 'meal-planner-v2'
+const CACHE = 'meal-planner-v4'
 
 self.addEventListener('install', () => self.skipWaiting())
 
@@ -18,6 +18,8 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const req = event.request
   const url = new URL(req.url)
+  // no-store is Settings asking whether there is a newer version: the cache can't know.
+  if (req.cache === 'no-store') return
   if (req.method !== 'GET' || url.origin !== self.location.origin) return
 
   if (req.mode === 'navigate') {

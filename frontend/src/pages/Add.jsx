@@ -13,9 +13,9 @@ export default function Add() {
     <section>
       <h1 style={{ marginBottom: 18 }}>Add</h1>
       {WAYS.map(([to, title, text]) => (
-        <Link key={to} className="tile" to={to}>
-          <span>{title}</span>
-          <small className="muted">{text}</small>
+        <Link key={to} className="card" to={to}>
+          <strong className="dish-name">{title}</strong>
+          <div className="muted small">{text}</div>
         </Link>
       ))}
     </section>

@@ -3,7 +3,7 @@
 - bridge: something added to a day only when its meals fall short: whey, a hung curd bowl or a
   packaged product. Not a meal (decision 0022)
 - dish book: every dish the planner may pick: name, foods and steps, no grams (decision 0022)
-- rating: More, Less or Never on a dish or a food; Never removes it until I bring it back
+- rating: More, Less or Remove (stored as `never`) on a dish or a food; Remove keeps it out until I bring it back
 - aim / floor: the planner must reach the floor (130 g protein) and tries for the aim (150 g)
 - dense base: a protein food with at least 9.5 g protein per 100 kcal (soya, tofu, low-fat paneer)
 - serving: a fixed helping I enter for a food; the planner uses whole servings only
@@ -58,7 +58,10 @@
   must differ between the same meal type on consecutive days
 - 14-day rule: a dish comes back from day d + 14; from d + 7 if a meal has nothing else left
 - shortfall: grams of protein a day is below the daily floor after the menu is planned
-- scoop: 36 g of whey, at most one a day
+- scoop: 36 g of whey, at most one a day, free
+- prep: what to start the evening before a day: soaking, hanging curd, other overnight steps (decision 0025)
+- status: health and 4-week totals for the Settings page, from `GET /status` (decision 0026)
+- put: the dish `/menu/swap` should bring back, for Undo: `d<dish id>` or `r<recipe id>`
 - lock: keep a planned meal when the week is regenerated
 - swap: replace one meal; that day's other dishes may shift grams, other days don't change
 - planned dish: a dish with its grams for one day, saved as a recipe; deleted once no week uses it

@@ -96,8 +96,7 @@ def test_protein_chips_are_bridge_not_base():
     assert "sodium 650 mg is above 240 mg" in j.reasons
     assert "processing markers: maltodextrin, 621" in j.reasons
     assert j.gap == (
-        "protein: one 30 g serving adds 9 g protein for 132 kcal and ₹30, "
-        "within the 250 kcal serving cap"
+        "protein: one 30 g serving adds 9 g protein for 132 kcal, within the 250 kcal serving cap"
     )
     assert j.metrics.cost_per_10g_protein == 33.33
     assert j.metrics.price_inr_per_kg == 1000
@@ -275,7 +274,7 @@ def test_ingredient_notes_summary():
     notes = ingredient_notes(label(CHIPS), j)
     assert notes.startswith(
         "Product judge: bridge (protein gap). Per 100 g: sugar 3 g, sodium 650 mg, sat fat 5 g. "
-        "Serving 30 g; ₹60 per 60 g pack. Ingredients: Soy protein isolate"
+        "Serving 30 g; 60 g pack. Ingredients: Soy protein isolate"
     )
 
 

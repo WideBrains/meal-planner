@@ -1,10 +1,10 @@
 // The week in numbers (decisions 0018, 0023): missed limits first, then one meal type at a time:
-// averages, most-used foods, where the protein came from and what it cost. Every number comes from
+// averages, most-used foods and where the protein came from. Money shows only in a missed budget. Every number comes from
 // the API; the optional summary is LLM text checked on the server to repeat only those numbers.
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { apiGet, apiSend } from '../api.js'
-import { cap, foodStyle, grams, longDay, rupees, short, today } from '../foods.js'
+import { cap, grams, longDay, short, today } from '../foods.js'
 import { Back, Bar, Choice } from '../ui.jsx'
 
 const WINDOWS = [
@@ -18,15 +18,12 @@ function MealNumbers({ m }) {
   const topShare = Math.max(...m.protein_sources.map((s) => s.share_pct))
   return (
     <>
-      <div className="stats">
+      <div className="stats two">
         <div>
           <b>{Math.round(m.avg_protein_g)} g</b>protein on average
         </div>
         <div>
           <b>{Math.round(m.avg_kcal)}</b>kcal on average
-        </div>
-        <div>
-          <b>{rupees(m.avg_cost_inr)}</b>on average
         </div>
       </div>
 
@@ -36,7 +33,6 @@ function MealNumbers({ m }) {
           key={s.name}
           name={cap(short(s.name))}
           share={s.share_pct / topShare}
-          color={s.inr_per_g_protein === null ? undefined : foodStyle(s.name).background}
         >
           {s.share_pct}%
         </Bar>
@@ -48,24 +44,6 @@ function MealNumbers({ m }) {
           {u.meals}×, {grams(u.grams)}
         </Bar>
       ))}
-
-      {m.cheapest.length > 0 && (
-        <>
-          <h2>Cheapest protein for {m.meal_type}</h2>
-          {m.cheapest.map((c) => (
-            <div key={c.name} className="line">
-              <i className="mark" style={{ background: foodStyle(c.name).background }} />
-              <span>
-                {short(c.name)}
-                <small>
-                  {c.protein_per_100g} g per 100 g{!c.used && ', not used yet'}
-                </small>
-              </span>
-              <span>₹{c.inr_per_g_protein} a gram</span>
-            </div>
-          ))}
-        </>
-      )}
     </>
   )
 }
@@ -114,7 +92,7 @@ export default function Insights() {
   const shown = data?.meal_types.find((m) => m.meal_type === mealType)
   return (
     <section>
-      <Back>Plan</Back>
+      <Back />
       <h1>Week in numbers</h1>
       <Choice label="Time" options={WINDOWS} value={weeks} onChange={setWeeks} />
       <input
@@ -166,7 +144,7 @@ export default function Insights() {
           />
           {shown && <MealNumbers m={shown} />}
           <p className="muted small">
-            This is what was planned, at today's prices and limits, so it can differ from Plan.
+            This is what was planned, at today's limits, so it can differ from Plan.
           </p>
         </>
       )}

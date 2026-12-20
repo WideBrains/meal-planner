@@ -1,10 +1,10 @@
-// Shop: the week's list, grouped the way a shop is and ticked off as I go (decision 0023).
-// Amounts and cost come from the API, rounded up there (decision 0011). Ticks are only a note to
-// myself, so they stay on this phone.
+// Shop: the week's checklist, grouped the way a shop is (decision 0023). Amounts come from the API,
+// rounded up there (decision 0011). No prices, unless the week is over budget (decision 0025).
+// Ticks are only a note to myself, so they stay on this phone.
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { apiGet } from '../api.js'
-import { foodStyle, grams, listName, markColor, monday, rupees, today, weekText } from '../foods.js'
+import { grams, listName, monday, rupees, today, weekText } from '../foods.js'
 
 const GROUPS = [
   ['protein', 'Protein'],
@@ -51,7 +51,6 @@ export default function Shop() {
 
   if (!list) return error ? <p className="error pre">{error}</p> : <p>Loading…</p>
   const left = list.items.filter((i) => !done(i)).length
-  const spare = list.weekly_budget_inr - list.total_inr
 
   return (
     <section>
@@ -65,26 +64,11 @@ export default function Shop() {
         </p>
       ) : (
         <>
-          <p className="muted" style={{ margin: '6px 0 0' }}>
-            {rupees(list.total_inr)} of {rupees(list.weekly_budget_inr)},{' '}
-            {spare >= 0 ? `${rupees(spare)} left` : `${rupees(-spare)} over`}
-          </p>
-          <div className="split" aria-hidden="true">
-            {list.items
-              .filter((i) => i.category === 'protein')
-              .map((i) => (
-                <i key={i.id} style={{ flex: i.cost_inr, background: foodStyle(i.name).background }} />
-              ))}
-            <i
-              style={{
-                flex: list.items.reduce((s, i) => s + (i.category === 'protein' ? 0 : i.cost_inr), 0),
-                background: 'var(--muted)',
-              }}
-            />
-            {spare > 0 && <i style={{ flex: spare, background: 'var(--panel)' }} />}
-          </div>
           {list.over_budget && (
-            <p className="warning">Over budget once amounts are rounded up to {list.step_g} g.</p>
+            <p className="warning">
+              This list costs {rupees(list.total_inr)}, which is{' '}
+              {rupees(list.total_inr - list.weekly_budget_inr)} over the week's budget.
+            </p>
           )}
           {GROUPS.map(([category, title]) => {
             const items = list.items.filter((i) => i.category === category)
@@ -101,24 +85,11 @@ export default function Shop() {
                       className="line"
                       onClick={() => toggle(i)}
                     >
-                      <i
-                        className="tick"
-                        style={
-                          i.category === 'protein'
-                            ? foodStyle(i.name)
-                            : { background: markColor(i) }
-                        }
-                      >
-                        {done(i) && '✓'}
-                      </i>
+                      <i className="tick">{done(i) && '✓'}</i>
                       <span>
                         {listName(i, list.items)}
-                        <small>
-                          {grams(i.grams_needed)} needed{i.bridge && ', for topping up'}
-                        </small>
                       </span>
                       <span>{grams(i.grams_to_buy)}</span>
-                      <span className="muted">{rupees(i.cost_inr)}</span>
                     </button>
                     <Link className="more" to={`/kitchen/${i.id}?week=${start}`} aria-label={`About ${i.name}`}>
                       ›
@@ -129,7 +100,7 @@ export default function Shop() {
             )
           })}
           <p className="muted small">
-            Raw or dry weight, rounded up to {list.step_g} g. Cost is for the rounded amount.
+            Raw or dry weight, rounded up to {list.step_g} g.
           </p>
         </>
       )}

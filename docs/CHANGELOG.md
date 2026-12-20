@@ -1,5 +1,27 @@
 # Changelog: what was built and why
 
+## 2026-12-20: Settings page, simpler recipe page, ring fixed on iPhone
+**What I built** (decision 0026)
+- Settings, from the icon at the top of Plan: health, the last 4 weeks, and "Check for updates".
+- Recipe page: how to make it comes first and larger, ingredients without bars, smaller controls.
+- The macro ring no longer fills the screen on iPhone. It is now checked in Safari's engine too.
+
+**Why**
+I need to see at a glance whether the app works, and the recipe page should read like a recipe.
+
+## 2026-12-20: Evening prep, swipes, new colours, no money on screen
+**What I built** (decision 0025)
+- Plan shows what to do tonight for the next day: soak beans or dal, hang curd, with amounts to tick off.
+- Home: a macro ring for the day, plain days, meal tags and macros on each card.
+- Swipe a meal left to replace it, right to remove it for good, with Undo. "Replan the week" is gone; this
+  week and next plan themselves.
+- Shop is a checklist. Money shows only when something is over budget.
+- Deep ink with one apricot accent on every screen, and a matching icon.
+- SuperYou is now "Whey scoop" and free. Existing databases are updated when the backend starts.
+
+**Why**
+The coloured tiles competed with each other, and the app has to tell me about soaking in time.
+
 ## 2026-12-19: Budget at shop amounts, new icon
 **What I built**
 - The weekly budget now counts the shopping list, rounded up to what shops sell (decision 0024). Planning,

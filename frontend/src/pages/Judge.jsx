@@ -238,9 +238,6 @@ export default function Judge() {
               <b>{m.protein_per_100kcal} g</b> protein per 100 kcal
             </span>
             <span>
-              <b>{m.cost_per_10g_protein === null ? '–' : `₹${m.cost_per_10g_protein}`}</b> per 10 g protein
-            </span>
-            <span>
               <b>{m.ingredient_count}</b> ingredients
             </span>
           </div>

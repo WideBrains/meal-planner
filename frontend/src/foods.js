@@ -1,5 +1,4 @@
-// Food colours, names and dates shared by the pages. Colour means food (decision 0023): a main
-// protein has the same colour on every screen, so a repetitive week shows at a glance.
+// Food names, amounts and dates shared by the pages (decision 0023).
 
 // What the backend accepts; same lists as ROLES, MEAL_TAGS and CATEGORIES in config.py.
 export const ROLES = [
@@ -9,31 +8,6 @@ export const ROLES = [
 ]
 export const MEAL_TAGS = ['breakfast', 'lunch', 'dinner', 'snack']
 export const CATEGORIES = ['protein', 'carb', 'vegetable', 'fat', 'other']
-
-const LIGHT = '#FFFFFF'
-const DARK = '#101915'
-// First match wins, so "soya milk" is soya, not milk. White text reads at 4.5:1 or better on each
-// colour except the two light ones, which take dark text.
-const KNOWN = [
-  [['tofu'], '#34718C', LIGHT],
-  [['soya', 'soy'], '#A8336A', LIGHT],
-  [['paneer'], '#D09A2C', DARK],
-  [['egg'], '#BE5033', LIGHT],
-  [['dal', 'rajma', 'chana', 'bean', 'chickpea', 'lobia', 'besan', 'moong', 'masoor'], '#2A7550', LIGHT],
-  [['milk', 'curd', 'yogurt', 'yoghurt', 'skyr'], '#D8D3C2', DARK],
-]
-// For foods I add later. Picked by a hash of the name: stable, with nothing to store.
-const SPARE = ['#6C5BB0', '#71722A', '#8F5A3A']
-
-// { background, color } for a food, ready for a style prop. No name = no main protein.
-export function foodStyle(name) {
-  if (!name) return { background: 'var(--panel)', color: 'var(--ink)' }
-  const n = name.toLowerCase()
-  const hit = KNOWN.find(([words]) => words.some((w) => n.includes(w)))
-  if (hit) return { background: hit[1], color: hit[2] }
-  const hash = [...n].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 0)
-  return { background: SPARE[hash % SPARE.length], color: LIGHT }
-}
 
 // "Soya chunks (dry)" -> "Soya chunks": the bracket matters when editing, not when reading.
 export const short = (name) => name.replace(/\s*\(.*?\)/g, '')
@@ -45,6 +19,7 @@ export function listName(food, all) {
 }
 
 export const grams = (g) => (g >= 1000 ? `${+(g / 1000).toFixed(2)} kg` : `${Math.round(g)} g`)
+// Only for warnings: money stays off the screens until something is over budget (0025).
 export const rupees = (v) => `₹${Math.round(v).toLocaleString('en-IN')}`
 export const cap = (s) => s[0].toUpperCase() + s.slice(1)
 
@@ -85,6 +60,11 @@ export function usesOf(menu, id) {
   ])
 }
 
-// Only proteins get a colour in lists: if every vegetable had one, colour would stop meaning much.
-export const markColor = (food) =>
-  food.category === 'protein' ? foodStyle(food.name).background : 'var(--panel-2)'
+// What swapping a meal needs to know, and the name its dish has if I undo (0025).
+export const slotOf = (date, meal) => ({
+  start: monday(date),
+  date,
+  meal_type: meal.meal_type,
+  today: today(),
+})
+export const dishKey = (meal) => (meal.dish_id === null ? `r${meal.recipe_id}` : `d${meal.dish_id}`)

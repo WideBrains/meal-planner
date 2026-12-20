@@ -36,9 +36,10 @@ Decisions: docs/decisions/0001-backend-stack-and-db.md,
 import hmac
 import math
 import time
-from collections import deque
+from collections import Counter, deque
 from collections.abc import Callable
 from contextlib import asynccontextmanager
+from dataclasses import asdict
 from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Literal
 
@@ -50,6 +51,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.config import (
+    ANTHROPIC_API_KEY,
     APP_TOKEN,
     BRIDGE_MAX_G,
     BRIDGE_MAX_SERVING_KCAL,
@@ -70,9 +72,10 @@ from app.config import (
     RATING_WEIGHT,
     SHOPPING_ROUND_G,
     SOLVER_DEFAULT_N,
+    STATUS_WEEKS,
     WEEK_DAYS,
 )
-from app.db import get_db, init_db
+from app.db import SessionLocal, get_db, init_db
 from app.importer import (
     Amount,
     DayFit,
@@ -163,6 +166,7 @@ from app.planner import (
     portion_for,
     unit_for,
 )
+from app.prep import Dish, night_before, quick_note, soaked_food
 from app.products import (
     Judgement,
     LabelIn,
@@ -184,7 +188,7 @@ from app.recipes import (
     step_gram_errors,
     verify_candidate,
 )
-from app.seed import upsert_ingredients
+from app.seed import rename_foods, upsert_ingredients
 from app.solver import (
     GenerateResult,
     MealLimits,
@@ -207,6 +211,9 @@ async def lifespan(_app: FastAPI):
         raise RuntimeError("APP_TOKEN must be set when DATABASE_URL is not SQLite (decision 0020)")
     # Create tables on startup so a fresh checkout works before the seed has been run.
     init_db()
+    with SessionLocal() as db:
+        rename_foods(db)
+        db.commit()
     yield
 
 
@@ -238,6 +245,9 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PUT", "DELETE"],
     allow_headers=["Content-Type", "Authorization"],
 )
+
+# When this process started, for GET /status.
+_STARTED = datetime.now(UTC)
 
 # Start times of recent allowed LLM requests, oldest first; one process, one user (0020).
 _llm_calls: deque[float] = deque()
@@ -638,6 +648,9 @@ class LockRequest(SlotRequest):
 
 class SwapRequest(SlotRequest):
     seed: int | None = None
+    # Undo: put back this dish ("d12") or saved recipe ("r7") instead of picking one.
+    put: str | None = Field(default=None, pattern=r"^[dr]\d+$")
+    today: date | None = None  # replacing today's meal skips dishes that needed a soak last night
 
 
 class RateRequest(BaseModel):
@@ -661,12 +674,15 @@ class MealOut(BaseModel):
     name: str
     kcal: float
     protein_g: float
+    carbs_g: float
+    fat_g: float
     cost_inr: float
     main_protein: str | None
     locked: bool
     dish_id: int | None  # None for a recipe I saved myself
     rating: str | None
     items: list[MealItem]  # so a page can show the main grams and link to each food
+    note: str | None  # a short soak just before cooking (0025)
 
 
 class BridgeOut(BaseModel):
@@ -675,12 +691,20 @@ class BridgeOut(BaseModel):
     grams: int
 
 
+class PrepOut(BaseModel):
+    title: str
+    detail: str
+
+
 class DayOut(BaseModel):
     date: date
     meals: list[MealOut]  # breakfast, lunch, dinner
     bridges: list[BridgeOut]  # what tops the day up; already in the totals
+    prep: list[PrepOut]  # to start the evening BEFORE this day (0025)
     kcal: float
     protein_g: float
+    carbs_g: float
+    fat_g: float
     cost_inr: float
     protein_short_g: float  # below the floor; 0 when the day meets it
 
@@ -1033,13 +1057,16 @@ def _menu_out(db: Session, start: date, notes: list[str] | None = None) -> MenuO
     ratings = {d.id: d.rating for d in db.scalars(select(DishIdea))}
     eggs = frozenset(i for i, name in names.items() if is_egg(name))
     errors = check_menu(slots, recipes, _history(db, start), limits, budget, eggs) if slots else []
+    stored = {r.id: r for r in db.scalars(select(Recipe).where(Recipe.id.in_(set(slots.values()))))}
     days = []
     for d, t in sorted(day_totals(slots, by_id).items()):
-        meals = []
+        meals, dishes = [], []
         for meal in MAIN_MEALS:
             if (row := rows.get((d, meal))) is None:
                 continue
             r = by_id[row.recipe_id]
+            foods = tuple((names[i], categories[i], g) for i, g in r.items)
+            dishes.append(Dish(r.name, tuple(stored[r.id].steps), foods))
             meals.append(
                 MealOut(
                     meal_type=meal,
@@ -1047,6 +1074,8 @@ def _menu_out(db: Session, start: date, notes: list[str] | None = None) -> MenuO
                     name=r.name,
                     kcal=r.kcal,
                     protein_g=r.protein_g,
+                    carbs_g=stored[r.id].carbs_g,
+                    fat_g=stored[r.id].fat_g,
                     cost_inr=r.cost_inr,
                     main_protein=names.get(r.main_protein),
                     locked=row.locked,
@@ -1056,17 +1085,25 @@ def _menu_out(db: Session, start: date, notes: list[str] | None = None) -> MenuO
                         MealItem(id=i, name=names[i], category=categories[i], grams=g)
                         for i, g in r.items
                     ],
+                    note=quick_note(dishes[-1]),
                 )
             )
         bridge = rows.get((d, BRIDGE_MEAL))
         items = by_id[bridge.recipe_id].items if bridge else []
+        eaten = [stored[rid] for (d2, _m), rid in slots.items() if d2 == d]
         days.append(
             DayOut(
                 date=d,
                 meals=meals,
                 bridges=[BridgeOut(id=i, name=names[i], grams=g) for i, g in items],
+                prep=[
+                    PrepOut(**asdict(task))
+                    for task in night_before(dishes, [(names[i], g) for i, g in items])
+                ],
                 kcal=round(t["kcal"], 1),
                 protein_g=round(t["protein_g"], 1),
+                carbs_g=round(sum(r.carbs_g for r in eaten), 1),
+                fat_g=round(sum(r.fat_g for r in eaten), 1),
                 cost_inr=round(t["cost_inr"], 2),
                 protein_short_g=max(0.0, round(limits.protein_min - t["protein_g"], 1)),
             )
@@ -1182,8 +1219,9 @@ def lock_slot(body: LockRequest, db: Db):
 
 @app.post("/menu/swap", response_model=MenuOut)
 def swap_slot(body: SwapRequest, db: Db):
-    """Replace one meal. The day's other meals keep their dishes, but unlocked ones may move in
-    grams, and the bridge may change, so the day still works; other days don't change."""
+    """Replace one meal, or with `put` bring a dish back (undo). The day's other meals keep their
+    dishes, but unlocked ones may move in grams, and the bridge may change, so the day still
+    works; other days don't change."""
     rows, row = _week_row(db, body)
     if row.locked:
         raise HTTPException(409, "This meal is locked: unlock it to swap")
@@ -1198,9 +1236,21 @@ def swap_slot(body: SwapRequest, db: Db):
         for s, r in rows.items()
         if s != slot and s[1] != BRIDGE_MEAL
     }
-    banned = frozenset({kitchen.idea_of(row.recipe_id).key})
+    banned = {kitchen.idea_of(row.recipe_id).key}
+    if body.put is not None:
+        idea = next((x for x in kitchen.book() if x.key == body.put), None)
+        if idea is None:
+            raise HTTPException(404, "That dish is no longer in your kitchen")
+        held[slot] = Meal(idea, fixed=idea.fixed)
+    elif body.today == body.date:
+        # Too late to soak anything for today.
+        for dish_id, dish in kitchen.dishes.items():
+            foods = [kitchen.foods[i] for i in dish.ingredient_ids]
+            items = tuple((f.name, f.category, 0) for f in foods)
+            if soaked_food(Dish(dish.name, tuple(dish.steps), items)):
+                banned.add(f"d{dish_id}")
     start = week_start(body.start)
-    _plan_and_store(db, kitchen, start, [body.date], held, banned, seed=body.seed)
+    _plan_and_store(db, kitchen, start, [body.date], held, frozenset(banned), seed=body.seed)
     return _menu_out(db, start)
 
 
@@ -1765,6 +1815,95 @@ def get_insights(start: date, db: Db, weeks: int = 1):
     """Per meal type stats and missed limits for the week from `start` (weeks=1) or the 4
     weeks ending with it (weeks=4). Nothing stored; recomputed on every read."""
     return _insights(db, start, weeks)
+
+
+class FoodNote(BaseModel):
+    id: int
+    name: str
+    why: str
+
+
+class StatusOut(BaseModel):
+    """The Settings page (0026): is everything working, and how the plans are doing."""
+
+    started: datetime
+    database: str  # "sqlite" | "postgresql"
+    claude_ready: bool
+    claude_calls: int  # in the last 24 hours, since this process started
+    claude_calls_max: int
+    this_week: bool  # planned?
+    next_week: bool
+    foods: int
+    foods_to_check: list[FoodNote]
+    foods_without_dishes: list[str]
+    dishes: int
+    dishes_removed: int
+    daily_kcal_max: float
+    daily_protein_min: float
+    # The STATUS_WEEKS weeks ending with this one:
+    days: int
+    days_on_target: int
+    avg_kcal: float | None
+    avg_protein_g: float | None
+    different_dishes: int
+    most_planned: list[tuple[str, int]]
+
+
+def _why_check(ing: Ingredient) -> str | None:
+    if ing.notes and "PLACEHOLDER" in ing.notes:
+        return "has estimated values"
+    # Vegetables always look off: much of their carbs is fibre, which gives fewer calories.
+    if ing.category != "vegetable" and to_out(ing).warnings:
+        return "calories and macros don't add up"
+    return None
+
+
+@app.get("/status", response_model=StatusOut)
+def get_status(start: date, db: Db):
+    """Health and totals for the Settings page. Read-only; calls no outside service."""
+    start = week_start(start)
+    limits, _budget = _limits(_get_settings(db))
+    first = start - timedelta(weeks=STATUS_WEEKS - 1)
+    end = start + timedelta(days=WEEK_DAYS - 1)
+    rows = db.scalars(select(MenuHistory).where(MenuHistory.date.between(first, end))).all()
+    recipes = {r.id: r for r in _menu_recipes(db)}
+    totals = day_totals({(r.date, r.meal_type): r.recipe_id for r in rows}, recipes).values()
+    names = Counter(recipes[r.recipe_id].name for r in rows if r.meal_type != BRIDGE_MEAL)
+    foods = db.scalars(select(Ingredient).order_by(Ingredient.name)).all()
+    prefs = {p.ingredient_id: p for p in db.scalars(select(FoodPref))}
+    ratings = list(db.scalars(select(DishIdea.rating)))
+    now = time.monotonic()
+    return StatusOut(
+        started=_STARTED,
+        database=db.get_bind().dialect.name,
+        claude_ready=bool(ANTHROPIC_API_KEY),
+        claude_calls=sum(now - t < 86400 for t in _llm_calls),
+        claude_calls_max=LLM_RATE_PER_DAY,
+        this_week=bool(_week_rows(db, start)),
+        next_week=bool(_week_rows(db, start + timedelta(weeks=1))),
+        foods=len(foods),
+        foods_to_check=[
+            FoodNote(id=f.id, name=f.name, why=why) for f in foods if (why := _why_check(f))
+        ],
+        foods_without_dishes=[
+            f.name
+            for f in foods
+            if f.role == "base" and not (f.id in prefs and prefs[f.id].dishes_done)
+        ],
+        dishes=sum(r != "never" for r in ratings),
+        dishes_removed=ratings.count("never"),
+        daily_kcal_max=limits.kcal_max,
+        daily_protein_min=limits.protein_min,
+        days=len(totals),
+        days_on_target=sum(
+            t["protein_g"] >= limits.protein_min - 0.05 and t["kcal"] <= limits.kcal_max + 0.05
+            for t in totals
+        ),
+        avg_kcal=round(sum(t["kcal"] for t in totals) / len(totals)) if totals else None,
+        avg_protein_g=round(sum(t["protein_g"] for t in totals) / len(totals)) if totals else None,
+        different_dishes=len(names),
+        most_planned=[(n, c) for n, c in names.most_common(3) if c > 1],
+    )
 
 
 class SummaryRequest(BaseModel):

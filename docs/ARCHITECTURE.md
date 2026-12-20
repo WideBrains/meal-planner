@@ -53,6 +53,7 @@ flowchart LR
   Plan -->|dish grams + bridges, saved as recipes| API
   API -->|stored week re-checked on read| Menu[menu.py: check_menu]
   API -->|menu_history rows| DB
+  API -->|the day's dishes and bridges| Prep[prep.py: night_before, quick_note]
   API -->|day totals, home-made foods to what I buy| Shop[menu.py: day_totals, buy_instead, shopping_list]
   FE -->|label photo, base64 JPEG| API
   API -->|read_label| LLMmod
@@ -76,6 +77,7 @@ flowchart LR
   FE -->|lines + servings + meal type, POST /import/check| API
   API -->|grams, settings| Imp
   Imp -->|whole-recipe totals: solver.evaluate, then day_fit and tweak_for_day| Solver
+  FE -->|GET /status?start| API
   FE -->|GET /insights?start&weeks| API
   API -->|menu_history in window, recipe items, ingredients, settings| Ins[insights.py: build_insights, missed_limits]
   FE -->|POST /insights/summary| API
@@ -126,18 +128,21 @@ flowchart LR
   script, which validates the CSV with `parse_csv`; creates the settings row if missing.
 - `frontend/src` (layout and look: decision 0023): `main.jsx` (HashRouter, decision 0002), `App.jsx`
   (shell, routes, token form; bottom nav Plan, Shop, Kitchen and +), `api.js` (`apiGet`, `apiSend`,
-  readable API errors), `foods.js` (food colours, name, amount and date helpers, `usesOf`: where a food
+  readable API errors), `foods.js` (name, amount and date helpers, `usesOf`: where a food
   is used in a week), `ui.jsx` (small shared pieces: rating buttons, choices, bars, dish card),
   `styles.css`, `assets/fonts` (Gabarito and its licence).
-- Plan: `pages/Plan.jsx` (week in food colours, the chosen day; plans the current week if empty),
+- Plan: `pages/Plan.jsx` (macro ring, days, swipeable meals with Undo, evening prep; plans this week and the next if empty; decision 0025),
   `pages/Meal.jsx` (grams, swap, keep, rating, steps, other days with the same food),
-  `pages/Insights.jsx` (week in numbers: limits, averages, protein by source, optional summary).
-- Shop: `pages/Shop.jsx` (grouped list; ticks in localStorage per week, with the amount ticked).
+  `pages/Settings.jsx` (health, 4-week totals, update check; `GET /status`, decision 0026),
+  `pages/Insights.jsx` (opened from Settings; week in numbers: limits, averages, protein by source, optional summary).
+- Shop: `pages/Shop.jsx` (grouped list; ticks in localStorage per week, with the amount ticked; no prices unless over budget).
 - Kitchen: `pages/Kitchen.jsx` (foods, dishes, my recipes, CSV import), `pages/Food.jsx` (one food: value,
   days used, dishes, rating), `pages/Fit.jsx` (product verdict, "Use it this week"),
   `pages/RecipeDetail.jsx` (a saved recipe; exports `Steps`).
 - +: `pages/Add.jsx` links to `Judge.jsx`, `Import.jsx`, `IngredientForm.jsx` (also edits) and
   `Solver.jsx` (limits, candidates, draft, save).
+- `backend/app/prep.py` (decision 0025): pure functions. `night_before` (soaks, curd to hang and other
+  overnight steps for one day, read from the dish steps), `quick_note` (soya). Used by `_menu_out`.
 - `backend/app/planner.py` (decision 0022): pure functions. `Idea` (a dish-book entry, or a saved
   recipe with fixed grams), `Meal`, `Bridge`, `DayPlan`; `portion_for` / `unit_for` (gram range and
   smallest step of a food), `_choices` (every variety rule), `plan_days` (random dishes per day,

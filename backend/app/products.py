@@ -227,7 +227,7 @@ def judge(label: LabelIn, serving_kcal_max: float) -> Judgement:
 
     gap = (
         f"protein: one {label.serving_g:g} g serving adds {m.serving_protein_g:g} g protein "
-        f"for {m.serving_kcal:g} kcal and ₹{m.serving_cost_inr:g}, "
+        f"for {m.serving_kcal:g} kcal, "
         f"within the {serving_kcal_max:g} kcal serving cap"
     )
     return Judgement(verdict="bridge", reasons=not_base, gap=gap, metrics=m)
@@ -239,7 +239,7 @@ def ingredient_notes(label: LabelIn, j: Judgement) -> str:
         f"Product judge: {j.verdict}" + (" (protein gap)" if j.verdict == "bridge" else "") + ".",
         f"Per 100 g: sugar {label.sugar_g:g} g, sodium {label.sodium_mg:g} mg, "
         f"sat fat {label.sat_fat_g:g} g.",
-        f"Serving {label.serving_g:g} g; ₹{label.price_inr:g} per {label.pack_g:g} g pack.",
+        f"Serving {label.serving_g:g} g; {label.pack_g:g} g pack.",
     ]
     # Labels often start the list with "Ingredients:"; drop it so the note doesn't repeat it.
     listed = _LIST_PREFIX_RE.sub("", label.ingredients_text).strip()

@@ -1,10 +1,30 @@
-// Plan: the home page (decision 0023). Six columns show the week as food colours; below them is
-// the chosen day. If this week has no plan yet, opening the page makes one (decision 0022).
-// Day totals already include the top-up. Every number comes from the API.
+// Plan: the home page (decisions 0023, 0025). The day's macros, the week's days, the day's meals
+// (swipe left to replace, right to remove) and what to prepare that evening for the next day.
+// This week and next week plan themselves when opened. Every number comes from the API, and day
+// totals already include the top-up.
 import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { apiGet, apiSend } from '../api.js'
-import { addDays, cap, foodStyle, grams, longDay, monday, rupees, short, today, weekday, weekText } from '../foods.js'
+import {
+  addDays,
+  cap,
+  dateText,
+  dishKey,
+  grams,
+  longDay,
+  monday,
+  short,
+  slotOf,
+  today,
+  weekday,
+  weekText,
+} from '../foods.js'
+import { MacroRing, Macros } from '../ui.jsx'
+
+const SWIPE_PX = 90 // far enough that scrolling with a slanted thumb never triggers it
+const UNDO_MS = 8000
+const HINT = 'swiped' // set after my first swipe, then the hint goes away
+const PREP = 'prep' // { date: [ticked titles] }
 
 // One planning request per week at a time: React's dev mode runs effects twice, and two at once
 // would both try to fill the same empty week.
@@ -16,57 +36,153 @@ function generate(start) {
   return planning[start]
 }
 
-// The main food, then the next protein or carb by weight. Vegetables are on the meal page.
-function mainItems(meal) {
-  const pick = (c) => meal.items.filter((i) => i.category === c).sort((a, b) => b.grams - a.grams)
-  return [...pick('protein'), ...pick('carb')]
-    .sort((a, b) => (b.name === meal.main_protein) - (a.name === meal.main_protein))
-    .slice(0, 2)
-    .map((i) => `${short(i.name)} ${grams(i.grams)}`)
-    .join(', ')
+// A week's menu, planned first if it is this week or the next. Weeks further ahead stay empty, so
+// looking around doesn't use up dishes.
+async function loadWeek(start, onPlanning = () => {}) {
+  const menu = await apiGet(`/menu?start=${start}`)
+  const thisWeek = monday(today())
+  if (menu.days.length > 0 || start < thisWeek || start > addDays(thisWeek, 7)) return menu
+  onPlanning()
+  return generate(start)
 }
 
-const styleOf = (meal) => foodStyle(meal.main_protein)
+// A card I can push left or right. The vertical direction stays with the page (touch-action), so
+// scrolling works as usual. `left` and `right` return a promise; undefined = not possible.
+function SwipeCard({ left, right, disabled, children }) {
+  const [x, setX] = useState(0)
+  const [held, setHeld] = useState(false)
+  const from = useRef(null) // where the finger went down
+  const dragged = useRef(false)
 
-function Day({ day, menu }) {
-  const topUp = day.protein_g - day.meals.reduce((sum, m) => sum + m.protein_g, 0)
+  const limit = (dx) => (dx < 0 ? (left ? dx : 0) : right ? dx : 0)
+
+  function down(e) {
+    dragged.current = false
+    if (!disabled && e.button === 0) from.current = e.clientX
+  }
+  function move(e) {
+    if (from.current === null) return
+    const dx = e.clientX - from.current
+    if (!dragged.current) {
+      if (Math.abs(dx) < 10) return
+      dragged.current = true
+      setHeld(true)
+      e.currentTarget.setPointerCapture(e.pointerId)
+    }
+    setX(limit(dx))
+  }
+  async function up(e) {
+    if (from.current === null) return
+    const dx = limit(e.clientX - from.current)
+    from.current = null
+    setHeld(false)
+    const go = dragged.current && Math.abs(dx) >= SWIPE_PX && (dx < 0 ? left : right)
+    if (!go) return setX(0)
+    setX(Math.sign(dx) * e.currentTarget.offsetWidth)
+    await go()
+    setX(0) // a new dish is a new card; this brings back the old one if it failed
+  }
+  function cancel() {
+    from.current = null
+    setHeld(false)
+    setX(0)
+  }
+
+  return (
+    <div className="swipe">
+      {x !== 0 && (
+        <span className={x < 0 ? 'swipe-under end' : 'swipe-under'} aria-hidden="true">
+          {x < 0 ? 'Replace' : 'Remove'}
+        </span>
+      )}
+      <div
+        className="swipe-card"
+        style={{ transform: `translateX(${x}px)`, transition: held ? 'none' : undefined }}
+        onPointerDown={down}
+        onPointerMove={move}
+        onPointerUp={up}
+        onPointerCancel={cancel}
+        onDragStart={(e) => e.preventDefault()}
+        onClickCapture={(e) => {
+          if (!dragged.current) return
+          e.preventDefault() // the end of a swipe isn't a tap on the link
+          e.stopPropagation()
+        }}
+      >
+        {children}
+      </div>
+    </div>
+  )
+}
+
+function readPrep() {
+  try {
+    return JSON.parse(localStorage.getItem(PREP)) || {}
+  } catch {
+    return {}
+  }
+}
+
+// What to start the evening before `day`. Ticks are a note to myself and stay on this phone; they
+// go by the text, so a changed amount shows up unticked.
+function Prep({ title, day }) {
+  const [ticks, setTicks] = useState(readPrep)
+  if (!day?.prep.length) return null
+  const done = ticks[day.date] ?? []
+  function toggle(t) {
+    const mine = done.includes(t) ? done.filter((x) => x !== t) : [...done, t]
+    const kept = Object.entries(ticks).filter(([d]) => d >= today())
+    const next = { ...Object.fromEntries(kept), [day.date]: mine }
+    setTicks(next)
+    localStorage.setItem(PREP, JSON.stringify(next))
+  }
   return (
     <>
-      {day.protein_short_g > 0 && (
-        <p className="warning">
-          {day.protein_short_g} g below your {menu.daily_protein_min} g protein minimum.
-        </p>
-      )}
-      {day.meals.map((m) => (
-        <Link
-          key={m.meal_type}
-          className="tile"
-          style={styleOf(m)}
-          to={`/plan/${day.date}/${m.meal_type}`}
-        >
-          <span>{m.name}</span>
-          <b>{Math.round(m.protein_g)} g</b>
-          <small>
-            {cap(m.meal_type)}
-            {m.locked && ', kept'}: {mainItems(m)}
-          </small>
-        </Link>
-      ))}
-      {day.bridges.length > 0 && (
-        <div className="tile">
-          <span>Top up</span>
-          <b>{Math.round(topUp)} g</b>
-          <small>
-            {day.bridges.map((b, i) => (
-              <span key={b.id}>
-                {i > 0 && ', '}
-                <Link to={`/kitchen/${b.id}?week=${day.date}`}>{short(b.name)}</Link> {grams(b.grams)}
-              </span>
-            ))}
-          </small>
-        </div>
-      )}
+      <h2>{title}</h2>
+      <div className="card prep">
+        {day.prep.map((p) => (
+          <button
+            key={p.title}
+            type="button"
+            role="checkbox"
+            aria-checked={done.includes(p.title)}
+            className="line"
+            onClick={() => toggle(p.title)}
+          >
+            <i className="tick">{done.includes(p.title) && '✓'}</i>
+            <span>
+              {p.title}
+              <small>{p.detail}</small>
+            </span>
+          </button>
+        ))}
+      </div>
     </>
+  )
+}
+
+function TopUp({ day }) {
+  if (day.bridges.length === 0) return null
+  const rest = (k) => Math.max(0, day.meals.reduce((left, m) => left - m[k], day[k]))
+  const macros = {
+    kcal: rest('kcal'),
+    protein_g: rest('protein_g'),
+    carbs_g: rest('carbs_g'),
+    fat_g: rest('fat_g'),
+  }
+  return (
+    <div className="card">
+      <span className="tag">Top up</span>
+      <p className="dish-name">
+        {day.bridges.map((b, i) => (
+          <span key={b.id}>
+            {i > 0 && ' and '}
+            <Link to={`/kitchen/${b.id}?week=${day.date}`}>{short(b.name)}</Link> {grams(b.grams)}
+          </span>
+        ))}
+      </p>
+      <Macros of={macros} />
+    </div>
   )
 }
 
@@ -75,81 +191,131 @@ export default function Plan() {
   const [params, setParams] = useSearchParams()
   const picked = params.get('day') || today()
   const start = monday(picked)
+  const date = picked < start ? start : picked // on Sunday, show Monday
+  const saturday = addDays(start, 5)
   const [menu, setMenu] = useState(null)
+  const [after, setAfter] = useState(null) // next week's menu, loaded on a Saturday for its prep
   const [error, setError] = useState(null)
-  const [busy, setBusy] = useState(false) // planning a week
+  const [busy, setBusy] = useState(null) // 'plan' | 'change' | null
+  const [toast, setToast] = useState(null) // { text, undo }
+  const [hint, setHint] = useState(() => !localStorage.getItem(HINT))
   const shown = useRef(start) // replies for a week I've left are dropped
 
   async function run(request) {
     const week = start
+    const here = () => shown.current === week
     setError(null)
     try {
       const m = await request()
-      if (shown.current === week) setMenu(m)
+      if (here()) setMenu(m)
+      return here()
     } catch (e) {
-      if (shown.current === week) setError(e.message)
+      if (here()) setError(e.message)
+      return false
     } finally {
-      if (shown.current === week) setBusy(false)
+      if (here()) setBusy(null)
     }
   }
+  const load = () => run(() => loadWeek(start, () => shown.current === start && setBusy('plan')))
 
   useEffect(() => {
     shown.current = start
     setMenu(null)
-    setBusy(false)
-    run(async () => {
-      const m = await apiGet(`/menu?start=${start}`)
-      // This week has no plan: make one without being asked. Other weeks wait for a tap, so
-      // browsing ahead doesn't use up dishes.
-      if (m.days.length > 0 || start !== monday(today())) return m
-      if (shown.current === start) setBusy(true)
-      return generate(start)
-    })
+    setAfter(null)
+    setToast(null)
+    setBusy(null)
+    load()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [start])
 
-  // Replace, not push: Back should leave the page, not step through every day I looked at.
-  const show = (day) => setParams({ day }, { replace: true })
-  const date = picked < start ? start : picked // on Sunday, show Monday
-  const day = menu?.days.find((d) => d.date === date)
-  const over = addDays(start, 5) < today()
-  const replan = () => {
-    setBusy(true)
-    run(() => generate(start))
+  // Saturday's evening jobs are for Monday, which is in the next week.
+  const planned = menu?.days.length > 0
+  useEffect(() => {
+    if (date !== saturday || !planned) return
+    let current = true
+    loadWeek(addDays(start, 7))
+      .then((m) => current && setAfter(m))
+      .catch(() => {}) // the same error shows when I open that week
+    return () => {
+      current = false
+    }
+  }, [date, saturday, start, planned])
+
+  useEffect(() => {
+    if (!toast) return
+    const timer = setTimeout(() => setToast(null), UNDO_MS)
+    return () => clearTimeout(timer)
+  }, [toast])
+
+  const rate = (meal, rating) => apiSend('PUT', `/dishes/${meal.dish_id}/rating`, { rating })
+
+  // Replace for this day only, or remove from the mix for good. Undo puts the same dish back.
+  async function change(meal, remove) {
+    setBusy('change')
+    setToast(null)
+    setHint(false)
+    localStorage.setItem(HINT, '1')
+    const slot = slotOf(date, meal)
+    const ok = await run(async () => {
+      if (remove) await rate(meal, 'never')
+      try {
+        return await apiSend('POST', '/menu/swap', slot)
+      } catch (e) {
+        if (remove) await rate(meal, meal.rating) // nothing to replace it with: keep it
+        throw e
+      }
+    })
+    if (!ok) return
+    setToast({
+      text: remove ? `${meal.name} removed for good` : `${meal.name} replaced`,
+      undo: () => {
+        setToast(null)
+        setBusy('change')
+        run(async () => {
+          if (remove) await rate(meal, meal.rating)
+          return apiSend('POST', '/menu/swap', { ...slot, put: dishKey(meal) })
+        })
+      },
+    })
   }
+
+  // Replace, not push: Back should leave the page, not step through every day I looked at.
+  function show(day) {
+    setToast(null)
+    setParams({ day }, { replace: true })
+  }
+  const day = menu?.days.find((d) => d.date === date)
+  const next = (date === saturday ? after : menu)?.days.find((d) => d.date > date)
+  // On Sunday the page shows Monday, so Monday's own jobs are tonight's.
+  const sunday = addDays(today(), 1) === date && monday(today()) === date
+  const past = date < today()
 
   return (
     <section>
-      <p className="muted" style={{ margin: 0 }}>
-        {longDay(date)}
-      </p>
+      <div className="split-head">
+        <h1>{longDay(date)}</h1>
+        <Link to="/settings" className="icon-link" aria-label="Settings">
+          <svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+            <path d="M3 7h8M17 7h2M3 15h2M11 15h8" />
+            <circle cx="14" cy="7" r="2.6" />
+            <circle cx="8" cy="15" r="2.6" />
+          </svg>
+        </Link>
+      </div>
       {day ? (
-        <>
-          <h1>{Math.round(day.protein_g)} g protein</h1>
-          <p className="muted" style={{ margin: '6px 0 0' }}>
-            {Math.round(day.kcal)} of {menu.daily_kcal_max} kcal, {rupees(day.cost_inr)}
-          </p>
-          <div className="split" aria-hidden="true">
-            {day.meals.map((m) => (
-              <i
-                key={m.meal_type}
-                style={{ flex: m.protein_g, background: styleOf(m).background }}
-              />
-            ))}
-            {day.bridges.length > 0 && (
-              <i
-                style={{
-                  flex: day.protein_g - day.meals.reduce((s, m) => s + m.protein_g, 0),
-                  background: 'var(--muted)',
-                }}
-              />
-            )}
-          </div>
-        </>
+        <MacroRing of={day} />
       ) : (
-        <h1 style={{ marginBottom: 20 }}>
-          {error ? 'No plan to show' : !menu ? (busy ? 'Planning your week' : 'Loading') : 'Nothing planned'}
-        </h1>
+        <p className="muted">
+          {error
+            ? 'No plan to show.'
+            : !menu
+              ? busy === 'plan'
+                ? 'Planning your week…'
+                : 'Loading…'
+              : saturday < today() || past
+                ? 'Nothing was planned for this day.'
+                : 'Not planned yet. A week plans itself from the week before.'}
+        </p>
       )}
 
       <div className="week-nav">
@@ -164,25 +330,27 @@ export default function Plan() {
       <div className="week">
         {[0, 1, 2, 3, 4, 5].map((n) => {
           const d = addDays(start, n)
-          const meals = menu?.days.find((x) => x.date === d)?.meals
           return (
             <button
               key={d}
               type="button"
               aria-pressed={d === date}
-              aria-label={`${longDay(d)}${meals ? `: ${meals.map((m) => m.main_protein ?? m.name).join(', ')}` : ''}`}
+              aria-label={longDay(d)}
               onClick={() => show(d)}
             >
-              {(meals ?? [null, null, null]).map((m, i) => (
-                <i key={i} style={{ background: m ? styleOf(m).background : 'var(--panel-2)' }} />
-              ))}
               {weekday(d)}
+              <b>{dateText(d, { day: 'numeric' })}</b>
             </button>
           )
         })}
       </div>
 
       {error && <p className="error pre">{error}</p>}
+      {error && !menu && (
+        <button type="button" className="button primary" onClick={load}>
+          Try again
+        </button>
+      )}
       {menu?.notes.map((n) => (
         <p key={n} className="card">
           {n}
@@ -190,7 +358,7 @@ export default function Plan() {
       ))}
       {menu?.rule_errors.length > 0 && (
         <div className="warning">
-          Something changed since this week was planned. It now breaks:
+          This week has a problem. Replacing a meal can fix it:
           <ul>
             {menu.rule_errors.map((e) => (
               <li key={e}>{e}</li>
@@ -198,40 +366,60 @@ export default function Plan() {
           </ul>
         </div>
       )}
-      {day && <Day day={day} menu={menu} />}
-      {menu && !day && (
-        <p className="card">
-          {over
-            ? 'Nothing was planned for this day.'
-            : 'A week plans itself when it starts. Tap "Plan this week" to do it now.'}
-        </p>
-      )}
 
-      {menu && (
+      {day && (
         <>
-          {menu.days.length > 0 && (
-            <div className="pair">
-              <Link className="card" to={`/shop?week=${start}`}>
-                Shopping
-                <br />
-                <span className="muted small">
-                  {rupees(menu.cost_inr)} of {rupees(menu.weekly_budget_inr)}
-                </span>
-              </Link>
-              <Link className="card" to={`/insights?week=${start}`}>
-                Week in numbers
-                <br />
-                <span className="muted small">Foods, cost, misses</span>
-              </Link>
-            </div>
+          {sunday && <Prep key={`tonight-${date}`} title="Prepare tonight" day={day} />}
+          {sunday && day.prep.length > 0 && <h2>Meals</h2>}
+          {day.protein_short_g > 0 && (
+            <p className="warning">
+              {day.protein_short_g} g below your {menu.daily_protein_min} g protein minimum.
+            </p>
           )}
-          {!over && (
-            <button type="button" className="button" disabled={busy} onClick={replan}>
-              {busy ? 'Planning…' : menu.days.length > 0 ? 'Replan the week' : 'Plan this week'}
-            </button>
+          {day.meals.map((m) => {
+            const fixed = m.locked || past
+            return (
+              <SwipeCard
+                key={`${date}-${m.meal_type}-${m.recipe_id}`}
+                disabled={busy !== null}
+                left={fixed ? undefined : () => change(m, false)}
+                right={fixed || m.dish_id === null ? undefined : () => change(m, true)}
+              >
+                <Link className="card" draggable="false" to={`/plan/${date}/${m.meal_type}`}>
+                  <span className="tag">{cap(m.meal_type)}</span>
+                  {m.locked && <span className="tag">Kept</span>}
+                  <p className="dish-name">{m.name}</p>
+                  <Macros of={m} />
+                </Link>
+              </SwipeCard>
+            )
+          })}
+          <TopUp day={day} />
+          {hint && !past && (
+            <p className="muted small">Swipe a meal left to replace it, right to remove it for good.</p>
           )}
+          <Prep
+            key={`next-${date}`}
+            title={date === today() ? 'Prepare tonight' : `Prepare on ${dateText(date, { weekday: 'long' })} evening`}
+            day={next}
+          />
+          <Link className="line" style={{ marginTop: 16 }} to={`/shop?week=${start}`}>
+            <span>This week's shopping list</span>
+            <span className="muted">›</span>
+          </Link>
         </>
       )}
+
+      <div className="toast-space" role="status">
+        {toast && (
+          <div className="toast">
+            <span>{toast.text}</span>
+            <button type="button" onClick={toast.undo}>
+              Undo
+            </button>
+          </div>
+        )}
+      </div>
     </section>
   )
 }

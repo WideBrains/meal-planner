@@ -3,8 +3,8 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { apiGet, apiSend } from '../api.js'
-import { foodStyle, grams, longDay, markColor, monday, rupees, short, today, usesOf, weekText } from '../foods.js'
-import { Back, DishCard, RatingButtons } from '../ui.jsx'
+import { grams, longDay, monday, short, today, usesOf, weekText } from '../foods.js'
+import { Back, DishCard, MacroRing, RatingButtons } from '../ui.jsx'
 
 export default function Food() {
   const { id: idText } = useParams()
@@ -68,31 +68,15 @@ export default function Food() {
     )
   }
   const { food, pref, uses, buy, dishes } = data
-  const style =
-    food.category === 'protein' ? foodStyle(food.name) : { background: 'var(--panel-2)' }
 
   return (
     <section>
       <Back />
-      <div className="hero" style={style}>
+      <div className="hero">
         <h1>{short(food.name)}</h1>
-        <p>
-          {food.protein_g} g protein in {food.kcal} kcal, per 100 g
-        </p>
+        <p>In 100 g</p>
       </div>
-      <div className="stats">
-        <div>
-          <b>{rupees(food.price_inr_per_kg)}</b>per kg
-        </div>
-        <div>
-          <b>{food.cost_per_10g_protein === null ? '–' : `₹${food.cost_per_10g_protein}`}</b>per 10 g
-          protein
-        </div>
-        <div>
-          <b>{food.protein_per_100kcal === null ? '–' : `${food.protein_per_100kcal} g`}</b>protein per
-          100 kcal
-        </div>
-      </div>
+      <MacroRing of={food} />
       {food.notes && <p className="muted small">{food.notes}</p>}
       {food.warnings.length > 0 && (
         <p className="warning pre" style={{ marginTop: 8 }}>
@@ -109,7 +93,6 @@ export default function Food() {
           className="line"
           to={u.meal ? `/plan/${u.date}/${u.meal.meal_type}` : `/?day=${u.date}`}
         >
-          <i className="mark" style={{ background: markColor(food) }} />
           <span>
             {u.meal ? u.meal.name : 'Top up'}
             <small>{longDay(u.date)}</small>
@@ -119,7 +102,6 @@ export default function Food() {
       ))}
       {buy && (
         <Link className="line" to={`/shop?week=${start}`}>
-          <i className="mark" />
           <span>On the shopping list</span>
           <span>{grams(buy.grams_to_buy)}</span>
         </Link>

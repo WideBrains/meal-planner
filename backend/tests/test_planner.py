@@ -146,7 +146,7 @@ def test_grams_stay_in_range_and_eggs_come_whole(weeks):
 
 def test_at_most_one_scoop_a_day(weeks):
     for day in weeks.values():
-        assert sum(g for f, g in day.bridges if f.name == "SuperYou protein") in (0, 36)
+        assert sum(g for f, g in day.bridges if f.name == "Whey scoop") in (0, 36)
 
 
 # --- variety ------------------------------------------------------------------------------
@@ -243,6 +243,16 @@ def test_swap_bans_the_old_dish_and_keeps_the_others():
         assert new.meals[m].idea.key == first.meals[m].idea.key
 
 
+def test_undo_plans_the_day_with_the_dishes_it_had():
+    first = plan().days[DAYS[0]]
+    back = {(DAYS[0], m): Meal(x.idea) for m, x in first.meals.items()}
+    again = plan([DAYS[0]], back, seed=5).days[DAYS[0]]
+    assert {m: x.idea.key for m, x in again.meals.items()} == {
+        m: x.idea.key for m, x in first.meals.items()
+    }
+    assert again.short_g == 0
+
+
 def test_a_day_that_cannot_be_planned_says_why():
     with pytest.raises(MenuInfeasible, match="not enough dishes"):
         plan(book=BOOK[:2])
@@ -318,7 +328,7 @@ def test_no_bridge_when_meals_reach_the_aim():
 def test_bridge_fills_a_gap_and_the_rest_is_reported():
     rice = FOODS["Rice (white)"]
     day = solve_day(day_of(rice, rice, rice), MINE, 150, 1000, BRIDGES, UNITS)
-    assert {f.name for f, _g in day.bridges} == {"SuperYou protein", "Hung curd (home-made)"}
+    assert {f.name for f, _g in day.bridges} == {"Whey scoop", "Hung curd (home-made)"}
     assert day.short_g == pytest.approx(MINE.protein_min - day.protein_g, abs=0.06)
     assert day.short_g > 0
 
@@ -343,7 +353,7 @@ def test_portion_for_a_new_protein_food_comes_from_its_numbers():
 
 def test_snack_only_foods_are_bridges():
     bar = food(901, "Protein bar", "other", 350, 33, meal_tags=["snack"])
-    assert is_bridge(bar) and is_bridge(FOODS["SuperYou protein"])
+    assert is_bridge(bar) and is_bridge(FOODS["Whey scoop"])
     assert not is_bridge(TOFU) and not is_bridge(FOODS["Cooking oil"])
 
 

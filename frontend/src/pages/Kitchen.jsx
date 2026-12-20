@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { apiGet, apiSend } from '../api.js'
-import { MEAL_TAGS, ROLES, cap, listName, markColor, rupees } from '../foods.js'
+import { MEAL_TAGS, ROLES, cap, listName } from '../foods.js'
 import { Choice, DishCard } from '../ui.jsx'
 
 const TABS = [
@@ -103,7 +103,6 @@ function Foods() {
       {rows && shown.length === 0 && <p className="card">No foods match.</p>}
       {shown.map((r) => (
         <Link key={r.id} className="line" to={`/kitchen/${r.id}`}>
-          <i className="mark" style={{ background: markColor(r) }} />
           <span>
             {listName(r, rows)}
             <small>
@@ -111,7 +110,6 @@ function Foods() {
               {r.warnings.length > 0 && ', check the values'}
             </small>
           </span>
-          <span className="muted">{rupees(r.price_inr_per_kg)}/kg</span>
         </Link>
       ))}
       {rows && <p className="muted small">{shown.length} of {rows.length} foods, values per 100 g.</p>}
@@ -200,10 +198,10 @@ function Recipes() {
           <span>
             {r.name}
             <small>
-              {cap(r.meal_type)}, {Math.round(r.totals.kcal)} kcal, {rupees(r.totals.cost_inr)}
+              {cap(r.meal_type)}, {Math.round(r.totals.kcal)} kcal
             </small>
           </span>
-          <span>{Math.round(r.totals.protein_g)} g</span>
+          <span>{Math.round(r.totals.protein_g)} g protein</span>
         </Link>
       ))}
     </>

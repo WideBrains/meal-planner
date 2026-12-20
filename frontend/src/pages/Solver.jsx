@@ -1,4 +1,4 @@
-// Build a meal with the solver: pick a meal type, get N feasible meals with exact grams, totals and cost.
+// Build a meal with the solver: pick a meal type, get N feasible meals with exact grams and totals.
 // All numbers come from POST /solve (decisions 0005, 0006); this page only shows them.
 // "Show others" sends every combo shown so far as `exclude`, the same parameter later phases
 // use for recent history.
@@ -8,13 +8,11 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { apiSend } from '../api.js'
-import { MEAL_TAGS, cap, grams, markColor, rupees, short } from '../foods.js'
-import { Back, Bar, Choice } from '../ui.jsx'
-import { Steps } from './RecipeDetail.jsx'
+import { MEAL_TAGS, cap } from '../foods.js'
+import { Back, Choice, GoesIn, Method } from '../ui.jsx'
 
 const OBJECTIVES = [
   ['volume', 'Most filling'],
-  ['cost', 'Cheapest'],
   ['protein', 'Most protein'],
 ]
 
@@ -78,7 +76,7 @@ function RecipeDraft({ mealType, candidate }) {
         <>
           <h2>{draft.name}</h2>
           {draft.prep_minutes > 0 && <p className="muted small">{draft.prep_minutes} min</p>}
-          <Steps steps={draft.steps} />
+          <Method steps={draft.steps} />
         </>
       )}
       {error && <p className="error pre small">{error}</p>}
@@ -205,25 +203,13 @@ export default function Solver() {
           <ul className="list">
             {result.candidates.map((c) => (
               <li key={comboKey(c)} className="row">
-                {c.portions.map((p) => (
-                  <Bar
-                    key={p.id}
-                    name={short(p.name)}
-                    share={p.grams / Math.max(...c.portions.map((x) => x.grams))}
-                    color={p.category === 'protein' ? markColor(p) : undefined}
-                  >
-                    {grams(p.grams)}
-                  </Bar>
-                ))}
+                <GoesIn items={c.portions} />
                 <div className="metrics">
                   <span>
                     <b>{c.totals.kcal}</b> kcal
                   </span>
                   <span>
                     <b>{c.totals.protein_g} g</b> protein
-                  </span>
-                  <span>
-                    <b>{rupees(c.totals.cost_inr)}</b>
                   </span>
                   <span>
                     <b>{c.totals.grams} g</b> of food

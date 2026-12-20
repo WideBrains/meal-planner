@@ -366,10 +366,11 @@ def summary_facts(out: InsightsOut) -> dict:
                 "meals": mi.meals,
                 "avg_kcal": mi.avg_kcal,
                 "avg_protein_g": mi.avg_protein_g,
-                "avg_cost_inr": mi.avg_cost_inr,
                 "most_used": [u.name for u in mi.most_used],
-                "protein_sources": [s.model_dump() for s in mi.protein_sources],
-                "cheapest_protein": [c.model_dump() for c in mi.cheapest],
+                "protein_sources": [
+                    {"name": s.name, "protein_g": s.protein_g, "share_pct": s.share_pct}
+                    for s in mi.protein_sources
+                ],
             }
             for mi in out.meal_types
             if mi.meals

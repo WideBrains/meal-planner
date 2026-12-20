@@ -169,7 +169,7 @@ def check_menu(
             errors.append(f"{d:%a %d %b}: {t['kcal']:.0f} kcal, cap {limits.kcal_max:g}")
     cost = sum(by_id[rid].cost_inr for rid in slots.values())
     if cost > weekly_budget + _TOL:
-        errors.append(f"week costs INR {cost:.2f}, budget INR {weekly_budget:g}")
+        errors.append(f"The week costs ₹{cost:.0f}, over your ₹{weekly_budget:.0f} budget")
     return errors
 
 

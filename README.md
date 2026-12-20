@@ -44,7 +44,8 @@ Plan and plans this week. Re-running the seed after editing the CSV updates rows
 
 The app has three places (decision 0023): **Plan** (the week, a day, a meal), **Shop** (the list, tick it
 off) and **Kitchen** (foods, dishes, saved recipes). **+** scans a label, pastes a recipe, adds a food or
-builds a meal. A food has the same colour everywhere; the colours are in `frontend/src/foods.js`.
+builds a meal. The icon at the top of Plan opens Settings: health, the last 4 weeks and "Check for updates". Colours are variables at the top of
+`frontend/src/styles.css` (decision 0025).
 
 Kitchen, Foods: search, filter by use and meal, tap a food to see where it's used, rate it or edit it.
 "Import foods from a CSV file" (bottom of the list) takes the same columns as
@@ -63,7 +64,7 @@ API (http://localhost:8000/docs for the interactive version):
 | GET | `/recipes/{id}` | One recipe: items (raw/dry grams), totals snapshot, steps |
 | POST | `/recipes/draft` | `{"meal_type": "lunch", "items": [{"id": 3, "grams": 147}, ...], "totals": {...}}` (a solver candidate). Re-checks the numbers, then Claude writes name/steps/prep time. Nothing saved. 422 stale or over limit, 503 no API key, 502 LLM failure |
 | POST | `/recipes` | The draft body plus `name`, `steps`, `prep_minutes`. Same checks again; 201 with the saved recipe |
-| GET | `/menu?start=2026-12-07` | The week's meals, bridges, day totals, protein shortfall, cost vs budget, `rule_errors` if something changed since planning. Any day of the week works as `start` |
+| GET | `/menu?start=2026-12-07` | The week's meals, bridges, day totals and macros, evening prep, protein shortfall, cost vs budget, `rule_errors` if something changed since planning. Any day of the week works as `start` |
 | POST | `/menu/generate` | `{"start": "2026-12-07", "today": "2026-12-09", "seed": null}`. Keeps locked meals and days before `today`; writes dishes for new foods first (`notes` says so). 422 with the reason if a day can't be planned |
 | POST | `/menu/use` | `{"start", "today", "ingredient_id"}`: replan one day of this week so it contains that food. writes its dishes first if it's new |
 | GET | `/dishes` | The dish book with ratings |
@@ -71,11 +72,12 @@ API (http://localhost:8000/docs for the interactive version):
 | GET, PUT | `/ingredients/{id}/pref` | `{"serving_g": 60, "rating": "normal"}`; null serving = none |
 | GET | `/products/{id}/fit` | Verdict (`fits`, `sometimes`, `no`), share of days it works on, what it replaces, an example day before and after |
 | POST | `/menu/lock` | `{"start", "date", "meal_type", "locked": true}` |
-| POST | `/menu/swap` | `{"start", "date", "meal_type", "seed": null}`. That day's other dishes may shift grams. 409 if locked or the week isn't complete |
+| POST | `/menu/swap` | `{"start", "date", "meal_type", "today": null, "put": null, "seed": null}`. `put` brings a dish back (Undo). That day's other dishes may shift grams. 409 if locked or the week isn't complete |
 | GET | `/menu/shopping?start=2026-12-07` | Items with `grams_needed`, `grams_to_buy`, `cost_inr`, `bridge`; total vs budget |
 | POST | `/import/extract` | `{"source": "<blog or YouTube URL, or pasted text>"}`. Ingredient lines with match status, ingredient and grams (whole recipe), servings, warnings. 422 Instagram link / nothing found, 502 fetch or LLM failure, 503 no API key |
 | POST | `/import/alias` | `{"phrase": "jeera", "ingredient_id": null}`: remember a match (`null` = ignore). 204 |
 | POST | `/import/check` | `{"servings": 2, "lines": [{"name", "ingredient_id", "quantity", "unit", "grams", "ignored"}]}`. Per-serving macros and cost, whether my day can absorb it, tweaks if not. Nothing saved |
+| GET | `/status?start=2026-12-07` | Settings page: backend start time, database, Claude key and uses, weeks planned, foods to check, totals of the last 4 weeks |
 | GET | `/insights?start=2026-12-07&weeks=1` | Per meal type averages, most-used ingredients, protein by source, cheapest protein sources, missed limits by day. `weeks=4`: the 4 weeks ending with that week. Recomputed at current prices and limits |
 | POST | `/insights/summary` | `{"start": "2026-12-07", "weeks": 4}`. `{summary, error}`: LLM text that may only repeat the computed numbers; 422 if nothing is planned |
 | POST | `/solve` | `{"meal_type": "lunch", "n": 5, "objective": "volume", "kcal_max": null, "protein_min": null, "fibre_min": null, "carbs_max": null, "exclude": [[1, 3, 5, 6]], "seed": null}`. Only `meal_type` is required; null `kcal_max` = that meal's share of the day, null `protein_min` = none. Returns `{limits, objective, candidates, tried, rejected}` |
@@ -99,13 +101,14 @@ CSV imports must include the `category` column (protein, carb, vegetable, fat, o
 `sqlite3 backend/meal_planner.db "drop table settings;"`, re-run the seed (placeholder limits
 come back; set your real ones), restart the backend.
 
-Plan (decision 0022): opening the app plans the current week if it's empty; "Replan the week" plans it
-again from today on. Every day stays under 1650 kcal and INR 280 and reaches 130 g protein, aiming
-for 150. No eggs on Thursdays, nothing on Sundays. Tap a dish for its grams and steps. More / Less
-change how often a dish comes up; Never removes it and swaps it out of this week (bring it back in
-Kitchen, Dishes, Removed). Keep holds a meal in place; Swap replaces it. If the meals fall short, the day says what to
-add: a scoop, hung curd or a packaged product. The shopping list rounds up to 50 g or whole servings
-and lists milk instead of hung curd; the weekly budget counts those amounts (decision 0024). Portions and variety rules are in `backend/app/config.py`.
+Plan (decisions 0022, 0025): this week and next week plan themselves when opened. Every day stays under
+1650 kcal and INR 280 and reaches 130 g protein, aiming for 150. No eggs on Thursdays, nothing on
+Sundays. Swipe a meal left to replace it for that day, right to remove the dish for good; both have Undo.
+Removed dishes come back in Kitchen, Dishes, Removed. Tap a meal for its grams and steps, for More / Less
+(how often it comes up) and Keep (holds it in place). If the meals fall short, "Top up" says what to add.
+"Prepare tonight" lists what to soak or hang for the next day. The shopping list rounds up to 50 g or whole
+servings and lists milk instead of hung curd; the weekly budget counts those amounts (decision 0024), and
+money shows only when something is over it. Portions and variety rules are in `backend/app/config.py`.
 
 Adding food: tap +, then "Add a food" or "Scan a label". A base gets six dishes
 from Claude (about USD 0.014 each food) the next time a week is planned; weeks already planned don't

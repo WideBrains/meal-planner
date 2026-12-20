@@ -21,6 +21,7 @@ from app.menu import (
     week_dates,
     week_start,
 )
+from app.prep import Dish, night_before, quick_note
 
 START = date(2026, 12, 7)  # a Monday
 DAYS = week_dates(START)
@@ -152,7 +153,7 @@ def test_check_menu_reports_each_broken_rule():
     assert "repeats" in text
     assert "same main protein" in text
     assert "kcal, cap 1700" in text
-    assert "budget INR 1000" in text
+    assert "₹1000 budget" in text
 
 
 # --- the Import page's scoop ------------------------------------------------------------------
@@ -201,3 +202,44 @@ def test_shopping_buys_milk_for_hung_curd_and_whole_servings():
     assert rows == {"Milk": 600, "Bar": 60}
     # Without milk in my foods there is nothing to swap to.
     assert buy_instead([(2, 200)], {2: "Hung curd (home-made)"}) == [(2, 200)]
+
+
+# --- evening-before jobs (0025) --------------------------------------------------------------
+
+CHILLA = Dish(
+    "Moong chilla", ("Soak the dal, then grind it.",), (("Moong dal (dry)", "protein", 60),)
+)
+SOUP = Dish("Moong soup", ("Boil the dal until soft.",), (("Moong dal (dry)", "protein", 50),))
+
+
+def test_prep_soaks_dal_only_when_the_dish_does():
+    [task] = night_before([CHILLA, SOUP], [])
+    assert task.title == "Soak 60 g moong dal"
+    assert task.detail == "At least 4 hours, overnight is fine. For Moong chilla"
+
+
+def test_prep_always_soaks_big_beans_and_adds_up_the_day():
+    rajma = (("Rajma (dry)", "protein", 70), ("Green beans", "vegetable", 80))
+    [task] = night_before([Dish("A", ("Cook.",), rajma), Dish("B", ("Cook.",), rajma)], [])
+    assert task.title == "Soak 140 g rajma"
+    assert "8 hours" in task.detail and task.detail.endswith("For A, B")
+
+
+def test_prep_hangs_curd_for_dishes_and_top_up_together():
+    raita = Dish("Raita", ("Mix.",), (("Hung curd (home-made)", "protein", 100),))
+    [task] = night_before([raita], [("Hung curd (home-made)", 200), ("Whey scoop", 36)])
+    assert task.title == "Hang curd to get 300 g"
+    assert "750 g milk" in task.detail
+
+
+def test_soya_is_a_note_on_the_meal_not_an_evening_job():
+    items = (("Eggs", "protein", 100), ("Soya chunks (dry)", "protein", 50))
+    stir_fry = Dish("Stir-fry", ("Soak and squeeze the soya chunks.",), items)
+    assert night_before([stir_fry], []) == []
+    assert "15 minutes" in quick_note(stir_fry)
+    assert quick_note(SOUP) is None
+
+
+def test_prep_shows_other_overnight_steps_as_written():
+    tofu = Dish("Tofu tikka", ("Marinate the tofu overnight.",), (("Tofu (firm)", "protein", 200),))
+    assert [t.title for t in night_before([tofu], [])] == ["Marinate the tofu overnight."]

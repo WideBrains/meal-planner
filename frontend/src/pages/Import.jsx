@@ -3,7 +3,7 @@
 // 2. The backend lists the ingredient lines, matched to my ingredients, grams converted in code.
 //    I confirm uncertain matches, pick or ignore unknown ones (each choice is remembered), and
 //    can type grams where the conversion had none.
-// 3. Check: macros and cost per serving, whether my day can absorb one serving (decision 0021), tweaks
+// 3. Check: macros per serving, whether my day can absorb one serving (decision 0021), tweaks
 //    if it can't.
 // State is kept in sessionStorage so "Add this food" and back doesn't lose the import.
 import { useEffect, useState } from 'react'
@@ -307,9 +307,6 @@ export default function Import() {
             <span>
               <b>{s.fat_g} g</b> fat
             </span>
-            <span>
-              <b>₹{s.cost_inr}</b>
-            </span>
           </div>
           {check.missing.length > 0 && (
             <div className="warning small" style={{ marginTop: 8 }}>
@@ -357,9 +354,6 @@ export default function Import() {
                 </span>
                 <span>
                   <b>{check.tweak.result.totals.protein_g} g</b> protein
-                </span>
-                <span>
-                  <b>₹{check.tweak.result.totals.cost_inr}</b>
                 </span>
               </div>
               {check.tweak.result.unmet.length > 0 && (

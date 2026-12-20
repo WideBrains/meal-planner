@@ -1,5 +1,6 @@
-/* Decision 0023: Deep market accents on Forest black, square tiles, Gabarito. Mobile-first.
-   Food colours are in foods.js; everything here stays neutral so they stand out. */
+/* Decision 0025: deep ink with one apricot accent, square tiles, Gabarito. Mobile-first.
+   The accent means "chosen, done or do this", and protein in the ring. The two blues are only for
+   carbs and fat. Everything else is ink, so nothing competes with the food. */
 @font-face {
   font-family: 'Gabarito';
   font-weight: 400 700;
@@ -18,14 +19,15 @@
 }
 
 :root {
-  --bg: #0d1512;
-  --panel: #1b2723;
-  --panel-2: #2b3a34;
-  --ink: #f1f3ef;
-  --muted: #9db0a7;
-  --error: #f0907a;
-  --warn: #e3b24c;
-  --good: #6fbf93;
+  --bg: #0a1230;
+  --panel: #162149;
+  --panel-2: #26356b;
+  --ink: #f7f1e7;
+  --muted: #a9b4d6;
+  --accent: #ff8f3a;
+  --carbs: #a9bdf0;
+  --fat: #5878d0;
+  --error: #ff8f86;
   --r: 9px;
   --r-small: 4px;
   color-scheme: dark;
@@ -62,7 +64,7 @@ button {
 }
 
 :focus-visible {
-  outline: 2px solid var(--ink);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
@@ -109,7 +111,7 @@ button {
 
 .nav .add {
   width: 52px;
-  background: var(--ink);
+  background: var(--accent);
   color: var(--bg);
   border-radius: var(--r);
 }
@@ -165,8 +167,7 @@ h2 {
   gap: 12px;
 }
 
-/* --- tiles and panels --- */
-.tile,
+/* --- panels --- */
 .card {
   display: block;
   padding: 14px 16px;
@@ -176,37 +177,13 @@ h2 {
   text-decoration: none;
 }
 
-.tile {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 2px 12px;
-  font-size: 1.1rem;
-  font-weight: 500;
-}
-
-.tile b {
-  font-size: 1.2rem;
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.tile small {
-  grid-column: 1 / -1;
-  font-size: 0.9rem;
-  font-weight: 400;
-}
-
-.hero {
-  padding: 18px;
-  border-radius: var(--r);
-}
-
 .hero h1 {
   font-size: 1.65rem;
 }
 
 .hero p {
   margin: 6px 0 0;
+  color: var(--muted);
 }
 
 .card > :first-child {
@@ -221,23 +198,180 @@ h2 {
   font-size: 1.4rem;
 }
 
-.pair {
+/* --- macros --- */
+.ring {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
+  grid-template-columns: 136px minmax(0, 1fr);
+  align-items: center;
+  gap: 24px;
+  margin: 18px 0 22px;
+}
+
+.ring svg {
+  display: block;
+  width: 136px; /* Safari stretches an svg without a size across the whole row */
+  height: 136px;
+}
+
+.ring svg,
+.ring-total {
+  grid-area: 1 / 1;
+}
+
+.ring circle {
+  fill: none;
+  stroke-width: 15;
+}
+
+.ring-total {
+  margin: 0;
+  text-align: center;
+  color: var(--muted);
+  font-size: 0.9rem;
+  line-height: 1.1;
+}
+
+.ring-total b {
+  display: block;
+  color: var(--ink);
+  font-size: 1.65rem;
+  font-weight: 600;
+}
+
+.ring dl {
+  display: grid;
+  gap: 9px;
+  margin: 0;
+}
+
+.ring dl div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.ring i {
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+}
+
+.ring dt {
+  flex: 1;
+}
+
+.ring dd {
+  margin: 0;
+  font-weight: 600;
+}
+
+.macros {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 8px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+
+.macros b {
+  color: var(--ink);
+  font-weight: 600;
 }
 
 /* --- plan --- */
-.split {
-  display: flex;
-  gap: 3px;
-  height: 12px;
-  margin: 16px 0 20px;
+.tag {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 2px 8px;
+  border-radius: 5px;
+  background: var(--panel-2);
+  font-size: 0.82rem;
+  font-weight: 500;
 }
 
-.split i {
-  min-width: 3px;
-  border-radius: var(--r-small);
+.dish-name {
+  margin: 8px 0 5px;
+  font-size: 1.12rem;
+  font-weight: 500;
+  line-height: 1.25;
+}
+
+.swipe {
+  position: relative;
+  overflow: hidden;
+  margin-bottom: 8px;
+  border-radius: var(--r);
+  background: var(--panel-2);
+}
+
+.swipe-under {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  padding: 0 18px;
+  font-weight: 500;
+}
+
+.swipe-under.end {
+  justify-content: flex-end;
+}
+
+.swipe-card {
+  position: relative;
+  touch-action: pan-y; /* sideways is ours, up and down stays scrolling */
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  transition: transform 0.18s ease-out;
+}
+
+.swipe-card .card {
+  margin: 0;
+}
+
+.prep {
+  padding: 8px 16px;
+}
+
+.prep .line {
+  align-items: flex-start;
+}
+
+.toast-space {
+  position: sticky;
+  bottom: calc(env(safe-area-inset-bottom) + 70px); /* just above the nav */
+}
+
+.toast {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 4px 4px 16px;
+  border-radius: var(--r);
+  background: var(--ink);
+  color: var(--bg);
+}
+
+.toast span {
+  flex: 1;
+  min-width: 0;
+}
+
+.toast button {
+  min-height: 44px;
+  padding: 0 14px;
+  border: 0;
+  background: none;
+  font-weight: 600;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .swipe-card {
+    transition: none;
+  }
 }
 
 .week-nav {
@@ -264,28 +398,27 @@ h2 {
 }
 
 .week button {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 3px;
-  padding: 6px 5px 5px;
+  min-height: 54px;
+  padding: 0;
   border: 0;
   border-radius: var(--r);
   background: none;
   color: var(--muted);
-  font-size: 0.9rem;
+  font-size: 0.85rem;
+  line-height: 1.25;
 }
 
-.week i {
-  width: 100%;
-  height: 18px;
-  border-radius: var(--r-small);
-}
-
-.week button[aria-pressed='true'] {
-  background: var(--panel);
+.week b {
+  display: block;
   color: var(--ink);
+  font-size: 1.1rem;
   font-weight: 600;
+}
+
+.week button[aria-pressed='true'],
+.week button[aria-pressed='true'] b {
+  background: var(--accent);
+  color: var(--bg);
 }
 
 /* --- bars: the length is the amount --- */
@@ -300,6 +433,7 @@ h2 {
 .bar i {
   height: 12px;
   border-radius: var(--r-small);
+  background: var(--muted);
 }
 
 .bar > span:last-child {
@@ -335,13 +469,6 @@ h2 {
   font-weight: 400;
 }
 
-.mark {
-  flex: none;
-  width: 20px;
-  height: 20px;
-  border-radius: var(--r-small);
-}
-
 /* --- shop --- */
 .tick {
   font-style: normal;
@@ -350,8 +477,16 @@ h2 {
   place-items: center;
   width: 24px;
   height: 24px;
+  border: 1.5px solid var(--muted);
   border-radius: var(--r-small);
   font-size: 0.95rem;
+  line-height: 1;
+}
+
+[aria-checked='true'] .tick {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--bg);
 }
 
 .shop-row {
@@ -452,7 +587,7 @@ h2 {
 
 .button.primary,
 .button[aria-pressed='true'] {
-  background: var(--ink);
+  background: var(--accent);
   color: var(--bg);
   font-weight: 600;
 }
@@ -474,16 +609,136 @@ h2 {
   gap: 8px;
 }
 
-.actions2,
-.actions3 {
+.actions2 {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
+  margin-bottom: 8px;
 }
 
-.actions2 {
+/* Small controls for things I rarely change. 36px to look at, 44px to tap (the ::after). */
+.mini {
+  display: flex;
+  gap: 4px;
+}
+
+.mini button {
+  position: relative;
+  min-height: 36px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--panel);
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+
+.mini button::after {
+  content: '';
+  position: absolute;
+  inset: -4px 0;
+}
+
+.mini button[aria-pressed='true'] {
+  background: var(--accent);
+  color: var(--bg);
+  font-weight: 600;
+}
+
+.dish .mini button {
+  background: var(--panel-2);
+}
+
+.dish .mini button[aria-pressed='true'] {
+  background: var(--accent);
+}
+
+.change {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px 8px;
+  margin-top: 28px;
+}
+
+.change p {
+  margin: 0 0 6px;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+/* --- recipe --- */
+.method {
+  margin: 0 0 8px;
+  padding-left: 26px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  font-size: 1.18rem; /* read from the counter while cooking */
+  line-height: 1.5;
+}
+
+.method li::marker {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.goes-in {
+  display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  margin-bottom: 8px;
+  column-gap: 24px;
+}
+
+.goes-in a,
+.goes-in span.item {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: center;
+  min-height: 44px;
+  text-decoration: none;
+}
+
+.goes-in b {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* --- settings --- */
+.icon-link {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin: -6px -10px -6px 0;
+  color: var(--muted);
+}
+
+.facts {
+  margin: 0 0 8px;
+  padding: 4px 16px;
+  border-radius: var(--r);
+  background: var(--panel);
+}
+
+.facts div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 0;
+}
+
+.facts dt {
+  color: var(--muted);
+}
+
+.facts dd {
+  margin: 0;
+  text-align: right;
+}
+
+.facts .bad {
+  color: var(--error);
 }
 
 .chips {
@@ -508,7 +763,7 @@ h2 {
 
 .chip[aria-pressed='true'],
 .card .chip[aria-pressed='true'] {
-  background: var(--ink);
+  background: var(--accent);
   color: var(--bg);
   font-weight: 600;
 }
@@ -607,6 +862,10 @@ textarea {
   margin: 8px 0 0;
 }
 
+.stats.two {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
 .stats div {
   padding: 12px;
   border-radius: var(--r);
@@ -628,7 +887,7 @@ textarea {
   padding: 12px 14px;
   border-radius: var(--r);
   background: var(--panel-2);
-  color: var(--warn);
+  color: var(--error);
 }
 
 .warning ul,
@@ -638,11 +897,11 @@ textarea {
 }
 
 .verdict-base h1 {
-  color: var(--good);
+  color: var(--accent);
 }
 
 .verdict-bridge h1 {
-  color: var(--warn);
+  color: var(--accent);
 }
 
 .verdict-reject h1 {
@@ -720,7 +979,7 @@ textarea {
 
 .imp-confirm .badge,
 .imp-unknown .badge {
-  color: var(--warn);
+  color: var(--error);
 }
 
 .imp-ignored strong {

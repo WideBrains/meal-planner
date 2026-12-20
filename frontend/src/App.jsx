@@ -15,12 +15,13 @@ import Kitchen from './pages/Kitchen.jsx'
 import Meal from './pages/Meal.jsx'
 import Plan from './pages/Plan.jsx'
 import RecipeDetail from './pages/RecipeDetail.jsx'
+import Settings from './pages/Settings.jsx'
 import Shop from './pages/Shop.jsx'
 import Solver from './pages/Solver.jsx'
 
 // Which place each path belongs to, so the nav shows where I am on inner pages too.
 const PLACES = [
-  ['/', 'Plan', ['/plan', '/insights']],
+  ['/', 'Plan', ['/plan', '/insights', '/settings']],
   ['/shop', 'Shop', ['/shop']],
   ['/kitchen', 'Kitchen', ['/kitchen', '/recipes', '/products']],
 ]
@@ -84,6 +85,7 @@ export default function App() {
             <Route path="/" element={<Plan />} />
             <Route path="/plan/:date/:meal" element={<Meal />} />
             <Route path="/insights" element={<Insights />} />
+            <Route path="/settings" element={<Settings />} />
             <Route path="/shop" element={<Shop />} />
             <Route path="/kitchen" element={<Kitchen />} />
             <Route path="/kitchen/:id" element={<Food />} />

@@ -91,6 +91,9 @@ SOLVER_MAX_ATTEMPTS = 120
 # break ties between equal-volume solutions toward the cheaper one.
 COST_TIEBREAK_EPS = 0.001
 
+# The Settings page sums up this many weeks: enough to see a trend, short enough to be current.
+STATUS_WEEKS = 4
+
 # LLM (decisions 0009, 0010). The API key is read from backend/.env, never sent to the frontend.
 ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "")
 # Two models, by job (CLAUDE.md). Fast and cheap for reading messy text and matching names;
@@ -211,10 +214,19 @@ MAX_SERVINGS_PER_DISH = 2
 # gives about 400 g of hung curd (estimate; weigh a batch). Used by the shopping list.
 HOME_MADE = {"Hung curd (home-made)": ("Milk (low fat)", 2.5)}
 
+# Evening-before jobs (decision 0025). Big beans stay hard without a long soak; split dals only need
+# one when a dish grinds them to a batter, and a few hours is enough.
+SOAK_LONG = "Overnight, 8 hours or more"
+SOAK_SHORT = "At least 4 hours, overnight is fine"
+# Soaked just before cooking: a note on the meal instead of an evening job.
+QUICK_SOAK = {"soya chunks": "Soak the soya in hot water 15 minutes before"}
+# Protein foods that are never what a step means by "soak".
+DAIRY_AND_EGG_WORDS = ("egg", "paneer", "curd", "milk", "yogurt", "cheese")
+
 # Bridges: what may top up a day, as (min, max) grams a day. Other `bridge` foods use one serving.
-# One scoop of whey a day at most (my choice): 36 g = one SuperYou scoop. Curd: 250 g is a big
+# One scoop of whey a day at most (my choice): 36 g = one scoop of my whey. Curd: 250 g is a big
 # bowl and already takes over half a litre of milk.
-BRIDGE_PORTIONS = {"SuperYou protein": (36, 36), "Hung curd (home-made)": (100, 250)}
+BRIDGE_PORTIONS = {"Whey scoop": (36, 36), "Hung curd (home-made)": (100, 250)}
 # Curd is weighed in these steps; whey and packaged products are whole servings.
 BRIDGE_STEP_G = 25
 # Serving of a bridge product whose serving size I haven't entered: a typical small pack.
@@ -433,7 +445,7 @@ DENSITY_G_PER_ML = {
     "Potato": 0.63,  # cubed
     "Garlic": 0.57,  # minced, 1 tbsp ~ 8.5 g
     "Ginger": 0.4,  # grated, 1 tbsp ~ 6 g
-    "SuperYou protein": 0.4,
+    "Whey scoop": 0.4,
 }
 # Fallback when an ingredient has no density entry (the result carries a warning). Dry
 # proteins (dals) and grains sit around 0.7-0.85, chopped vegetables around 0.5, fats ~0.9.
@@ -462,7 +474,7 @@ PIECE_GRAMS = {
     "Bottle gourd": {"piece": 700},
     "Garlic": {"clove": 4, "piece": 30},  # a "piece" of garlic is a whole bulb
     "Ginger": {"inch": 8, "piece": 8},
-    "SuperYou protein": {"scoop": 36, "piece": 36},
+    "Whey scoop": {"scoop": 36, "piece": 36},
     "Paneer (full fat)": {"slice": 25},
     "Low-fat paneer": {"slice": 25},
     "Tofu (firm)": {"slice": 25},
