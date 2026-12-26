@@ -203,9 +203,12 @@ python3 -c "import secrets; print(secrets.token_urlsafe(32))"
    aliases from your local SQLite are not copied.
 
 **3. Backend: Render**
-1. render.com -> New -> Web Service -> connect the GitHub repository.
+1. render.com (sign in with GitHub) -> New -> Web Service -> **Public Git Repository** ->
+   `https://github.com/<user>/<repo>`. Render then needs no access to your GitHub account
+   (decision 0029); the cost is no auto-deploy on push: press "Manual Deploy" in Render.
 2. Settings:
-   - Name: e.g. `meal-planner-api` (the URL becomes `https://meal-planner-api.onrender.com`)
+   - Name: e.g. `meal-planner-api`. If the name is taken, Render adds a suffix
+     (live: `https://meal-planner-api-j5u8.onrender.com`)
    - Region: Singapore. Branch: `main`. Root Directory: `backend`
    - Runtime: Python 3. Build Command: `pip install .`
    - Start Command: `uvicorn app.main:app --host 0.0.0.0 --port $PORT`
@@ -224,6 +227,13 @@ python3 -c "import secrets; print(secrets.token_urlsafe(32))"
    deploy log says `APP_TOKEN must be set`, the variable is missing.
 6. In console.anthropic.com -> Limits, set a monthly spend limit. The in-app rate limit
    (30 AI requests/hour, 150/day) resets whenever Render restarts.
+
+Paste each value bare: no quotes, no `DATABASE_URL=` or `psql` in front. A wrapped Neon URL
+fails at start with "Could not parse SQLAlchemy URL".
+
+If the seed on your laptop fails with "failed to resolve host ... neon.tech", your network's
+DNS refuses Neon's names. Add `&hostaddr=<IP>` to the URL for that one command (look the IP up
+with `nslookup <host> 1.1.1.1`); Render needs no such change.
 
 **4. Frontend: GitHub Pages**
 1. Repository -> Settings -> Pages -> Build and deployment -> Source: **GitHub Actions**.

@@ -1,5 +1,15 @@
 # Changelog: what was built and why
 
+## 2026-12-26: Live on the web
+**What I built** (decision 0029)
+- The app runs at https://widebrains.github.io/meal-planner/, with the API on Render
+  (https://meal-planner-api-j5u8.onrender.com) and the data on Neon in Singapore.
+- Render builds from the public repo and has no access to my GitHub. Secrets are only in
+  Render. Dependabot security updates are on.
+
+**Why**
+So I can use the app on my phone without my Mac, without opening my accounts to attack.
+
 ## 2026-12-26: Full-colour theme, hearts, dish pages and recipe filters
 **What I built** (decision 0028)
 - The canvas design in the app: near-black page, a floating nav (Plan, Shop, Kitchen pill and a
