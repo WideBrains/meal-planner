@@ -1,5 +1,14 @@
 # Changelog: what was built and why
 
+## 2026-12-26: New logo
+**What I built** (decision 0031)
+- A new icon: a cream plate on near-black with four portions in the meal colours. Used for the
+  home screen, the browser tab and Android's install prompt. Page and manifest colours moved
+  from the old blue to the new background.
+
+**Why**
+The old icon was a ring in the old theme's colours; the app is about the plate.
+
 ## 2026-12-26: Backend deploys itself on push
 **What I built** (decision 0030)
 - A GitHub Action calls Render's deploy hook when backend code changes on `main`, so I no longer

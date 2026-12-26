@@ -2,7 +2,7 @@
 // the network is flaky. Never touches API calls (another origin): menus and numbers always
 // come fresh from the backend. Decision: docs/decisions/0019-hosting-and-pwa.md
 // Bump CACHE to drop everything cached by an older worker.
-const CACHE = 'meal-planner-v4'
+const CACHE = 'meal-planner-v5' // v5: new logo; icon file names don't change, so drop old copies
 
 self.addEventListener('install', () => self.skipWaiting())
 
