@@ -2,11 +2,13 @@
 
 Status: Phase 8 built (deploy); dish book and bridges (decision 0022). Update after every structural change.
 
-Deployed (decision 0019, 0020):
+Deployed (decisions 0019, 0020, 0029, 0030):
 
 ```mermaid
 flowchart LR
   GH[GitHub repo, push to main] -->|Actions: deploy-pages.yml, VITE_BASE + VITE_API_URL| Pages[GitHub Pages: static files, manifest, sw.js]
+  GH -->|Actions: deploy-backend.yml calls RENDER_DEPLOY_HOOK when backend/ changes| Render
+  Render -->|builds the public repo URL, no GitHub access| GH
   Phone[iPhone, Chrome, home-screen app] -->|HTML/JS/icons, cached by sw.js| Pages
   Phone -->|fetch + Authorization: Bearer token from localStorage| Render[Render free web service: uvicorn app.main]
   Render -->|CORS: only the Pages origin| Phone
@@ -246,7 +248,8 @@ flowchart LR
 - `frontend/public`: `manifest.webmanifest` (standalone, relative scope), icons (192, 512,
   180 apple-touch), `sw.js` (network-first pages, cache-first same-origin files, API never
   cached). `main.jsx` registers it in production builds under `BASE_URL`.
-- `.github/workflows/deploy-pages.yml`: the only CI; builds `frontend` and deploys to Pages.
+- `.github/workflows/deploy-pages.yml`: builds `frontend` and deploys to Pages.
+- `.github/workflows/deploy-backend.yml` (0030): calls Render's deploy hook on backend changes. No tests run in either.
 
 ## Data flow
 0. Every request (deployed): phone -> `Authorization: Bearer <token>` -> CORS ->

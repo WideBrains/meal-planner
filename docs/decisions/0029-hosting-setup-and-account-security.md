@@ -29,8 +29,7 @@ The token and CORS keep strangers out of the API; keeping Render away from GitHu
 everything behind one well-protected login keeps strangers out of the accounts.
 
 ## Trade-offs
-- No auto-deploy: after a backend change, press "Manual Deploy" in Render. Revisit if that
-  gets annoying (connect the GitHub app with access to this one repository only).
+- No auto-deploy from Render itself; solved by its deploy hook in decision 0030.
 - Free Render sleeps when idle (about 50 s to wake); the in-app AI rate limit resets on restart.
 - Neon has no IP allow-list on the free plan; the password in `DATABASE_URL` is the only lock.
   Rotate it in Neon (Roles -> Reset password) if it ever leaks, then update Render.

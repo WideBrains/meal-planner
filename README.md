@@ -205,7 +205,9 @@ python3 -c "import secrets; print(secrets.token_urlsafe(32))"
 **3. Backend: Render**
 1. render.com (sign in with GitHub) -> New -> Web Service -> **Public Git Repository** ->
    `https://github.com/<user>/<repo>`. Render then needs no access to your GitHub account
-   (decision 0029); the cost is no auto-deploy on push: press "Manual Deploy" in Render.
+   (decision 0029). Pushes still deploy (decision 0030): Render -> the service -> Settings ->
+   Deploy Hook -> copy, then run `gh secret set RENDER_DEPLOY_HOOK` and paste it at the prompt.
+   `.github/workflows/deploy-backend.yml` then calls the hook whenever `backend/` changes on `main`.
 2. Settings:
    - Name: e.g. `meal-planner-api`. If the name is taken, Render adds a suffix
      (live: `https://meal-planner-api-j5u8.onrender.com`)

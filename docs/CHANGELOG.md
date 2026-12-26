@@ -1,5 +1,13 @@
 # Changelog: what was built and why
 
+## 2026-12-26: Backend deploys itself on push
+**What I built** (decision 0030)
+- A GitHub Action calls Render's deploy hook when backend code changes on `main`, so I no longer
+  press "Manual Deploy". Frontend changes already deployed themselves through Pages.
+
+**Why**
+Many changes are coming, and Render still gets no access to my GitHub.
+
 ## 2026-12-26: Live on the web
 **What I built** (decision 0029)
 - The app runs at https://widebrains.github.io/meal-planner/, with the API on Render
