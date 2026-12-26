@@ -69,9 +69,7 @@ export default function IngredientForm() {
   const toggleTag = (t) =>
     setForm({
       ...form,
-      meal_tags: form.meal_tags.includes(t)
-        ? form.meal_tags.filter((x) => x !== t)
-        : [...form.meal_tags, t],
+      meal_tags: form.meal_tags.includes(t) ? form.meal_tags.filter((x) => x !== t) : [...form.meal_tags, t],
     })
 
   async function save(e) {
@@ -229,7 +227,11 @@ export default function IngredientForm() {
         <button className="button primary" disabled={saving}>
           {saving ? 'Saving…' : 'Save'}
         </button>
-        <button type="button" className="button" onClick={() => (warnings.length > 0 && !isNew ? navigate(`/kitchen/${id}`) : navigate(-1))}>
+        <button
+          type="button"
+          className="button"
+          onClick={() => (warnings.length > 0 && !isNew ? navigate(`/kitchen/${id}`) : navigate(-1))}
+        >
           {warnings.length > 0 && !isNew ? 'Done' : 'Cancel'}
         </button>
         {!isNew && (

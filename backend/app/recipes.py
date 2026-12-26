@@ -12,8 +12,9 @@ import json
 import re
 from datetime import datetime
 
-from pydantic import BaseModel, Field, ValidationError, field_validator
+from pydantic import BaseModel, Field, ValidationError, computed_field, field_validator
 
+from app import units
 from app.config import (
     RECIPE_MAX_PREP_MINUTES,
     RECIPE_MAX_STEPS,
@@ -161,6 +162,11 @@ class RecipeItemOut(BaseModel):
     category: str
     grams: int
 
+    @computed_field
+    @property
+    def amount(self) -> str:
+        return units.amount(self.name, self.grams)
+
 
 class RecipeOut(BaseModel):
     """A saved recipe. Totals are the snapshot taken when it was saved (decision 0008)."""
@@ -182,6 +188,7 @@ class RecipeSummary(BaseModel):
     meal_type: str
     prep_minutes: int
     totals: Totals
+    foods: list[str]  # ingredient names, for the "has this food" filter (0028)
 
 
 class CandidateRejected(Exception):

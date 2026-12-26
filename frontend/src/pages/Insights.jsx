@@ -4,8 +4,8 @@
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { apiGet, apiSend } from '../api.js'
-import { cap, grams, longDay, short, today } from '../foods.js'
-import { Back, Bar, Choice } from '../ui.jsx'
+import { cap, longDay, short, today } from '../foods.js'
+import { Bar, Choice, MEAL_COLOR, Segments, TopBar } from '../ui.jsx'
 
 const WINDOWS = [
   [1, 'This week'],
@@ -18,32 +18,32 @@ function MealNumbers({ m }) {
   const topShare = Math.max(...m.protein_sources.map((s) => s.share_pct))
   return (
     <>
-      <div className="stats two">
-        <div>
+      <div className="stats">
+        <div style={{ background: MEAL_COLOR[m.meal_type] }}>
           <b>{Math.round(m.avg_protein_g)} g</b>protein on average
         </div>
-        <div>
+        <div style={{ background: MEAL_COLOR[m.meal_type] }}>
           <b>{Math.round(m.avg_kcal)}</b>kcal on average
         </div>
       </div>
 
       <h2>Where the protein comes from</h2>
-      {m.protein_sources.map((s) => (
-        <Bar
-          key={s.name}
-          name={cap(short(s.name))}
-          share={s.share_pct / topShare}
-        >
-          {s.share_pct}%
-        </Bar>
-      ))}
+      <div className="group bars">
+        {m.protein_sources.map((s) => (
+          <Bar key={s.name} name={cap(short(s.name))} share={s.share_pct / topShare}>
+            {s.share_pct}%
+          </Bar>
+        ))}
+      </div>
 
       <h2>Most used foods</h2>
-      {m.most_used.map((u) => (
-        <Bar key={u.name} name={short(u.name)} share={u.meals / topMeals}>
-          {u.meals}×, {grams(u.grams)}
-        </Bar>
-      ))}
+      <div className="group bars">
+        {m.most_used.map((u) => (
+          <Bar key={u.name} name={short(u.name)} share={u.meals / topMeals}>
+            {u.meals}×, {u.amount}
+          </Bar>
+        ))}
+      </div>
     </>
   )
 }
@@ -92,10 +92,13 @@ export default function Insights() {
   const shown = data?.meal_types.find((m) => m.meal_type === mealType)
   return (
     <section>
-      <Back />
-      <h1>Week in numbers</h1>
-      <Choice label="Time" options={WINDOWS} value={weeks} onChange={setWeeks} />
+      <TopBar />
+      <h1 className="page-title" style={{ marginBottom: 16 }}>
+        Week in numbers
+      </h1>
+      <Segments label="Time" options={WINDOWS} value={weeks} onChange={setWeeks} />
       <input
+        style={{ marginTop: 10 }}
         type="date"
         aria-label="Any day of the week to show"
         value={start}
@@ -114,10 +117,10 @@ export default function Insights() {
             </p>
           ) : (
             data.missed_days.map((d) => (
-              <div key={d.date} className="card">
+              <div key={d.date} className="warning">
                 <strong>{longDay(d.date)}</strong>
                 {d.misses.map((x) => (
-                  <p key={`${x.meal_type}-${x.limit}`} style={{ margin: '6px 0 0' }}>
+                  <p key={`${x.meal_type}-${x.limit}`} style={{ margin: '6px 0 0', color: 'var(--ink)' }}>
                     {x.meal_type && `${cap(x.meal_type)}: `}
                     {missText(x)}
                     {x.note && <span className="muted small"> {x.note}</span>}
@@ -128,7 +131,7 @@ export default function Insights() {
           )}
           {data.planned_meals > 0 && (
             <>
-              <button type="button" className="button" disabled={busy} onClick={writeSummary}>
+              <button type="button" className="button wide" disabled={busy} onClick={writeSummary}>
                 {busy ? 'Writing…' : summary ? 'Write it again' : 'Sum it up in words'}
               </button>
               {summary?.summary && <p>{summary.summary}</p>}

@@ -182,6 +182,16 @@ class PlannedDish(Base):
     dish_id: Mapped[int] = mapped_column(ForeignKey("dish_ideas.id"), index=True)
 
 
+class FavouriteDish(Base):
+    """A dish I hearted (decision 0028). Only a mark for me: the planner doesn't read it, so it
+    never changes how often a dish comes up. A table rather than a column on `dish_ideas`
+    because there are no migrations (0001)."""
+
+    __tablename__ = "favourite_dishes"
+
+    dish_id: Mapped[int] = mapped_column(ForeignKey("dish_ideas.id"), primary_key=True)
+
+
 class FoodPref(Base):
     """What I decided about an ingredient, beyond its nutrition (decision 0022).
 

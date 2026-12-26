@@ -1,10 +1,12 @@
 // Shop: the week's checklist, grouped the way a shop is (decision 0023). Amounts come from the API,
 // rounded up there (decision 0011). No prices, unless the week is over budget (decision 0025).
-// Ticks are only a note to myself, so they stay on this phone.
+// Ticks are only a note to myself, so they stay on this phone. This week or next: Plan no longer
+// links here, so the week is picked on the page (0028).
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { apiGet } from '../api.js'
-import { grams, listName, monday, rupees, today, weekText } from '../foods.js'
+import { addDays, listName, monday, rupees, today, weekText } from '../foods.js'
+import { Choice, Icon } from '../ui.jsx'
 
 const GROUPS = [
   ['protein', 'Protein'],
@@ -24,7 +26,7 @@ function loadTicks(start) {
 }
 
 export default function Shop() {
-  const [params] = useSearchParams()
+  const [params, setParams] = useSearchParams()
   const start = monday(params.get('week') || today())
   const [list, setList] = useState(null)
   const [error, setError] = useState(null)
@@ -49,15 +51,28 @@ export default function Shop() {
     localStorage.setItem(PREFIX + start, JSON.stringify(next))
   }
 
+  const thisWeek = monday(today())
+  const weeks = (
+    <Choice
+      label="Week"
+      options={[
+        [thisWeek, 'This week'],
+        [addDays(thisWeek, 7), 'Next week'],
+      ]}
+      value={start}
+      onChange={(w) => setParams({ week: w }, { replace: true })}
+    />
+  )
   if (!list) return error ? <p className="error pre">{error}</p> : <p>Loading…</p>
   const left = list.items.filter((i) => !done(i)).length
 
   return (
     <section>
-      <p className="muted" style={{ margin: 0 }}>
-        {weekText(start)}
-      </p>
-      <h1>{list.items.length === 0 ? 'Nothing to buy yet' : left === 0 ? 'All done' : `${left} to buy`}</h1>
+      <h1 className="page-title">
+        {list.items.length === 0 ? 'Nothing to buy yet' : left === 0 ? 'All done' : `${left} to buy`}
+      </h1>
+      <p>{weekText(start)}</p>
+      {weeks}
       {list.items.length === 0 ? (
         <p className="card" style={{ marginTop: 16 }}>
           This week has no plan. <Link to={`/?day=${start}`}>Plan it first</Link>.
@@ -76,32 +91,34 @@ export default function Shop() {
             return (
               <div key={category}>
                 <h2>{title}</h2>
-                {items.map((i) => (
-                  <div key={i.id} className="shop-row">
-                    <button
-                      type="button"
-                      role="checkbox"
-                      aria-checked={done(i)}
-                      className="line"
-                      onClick={() => toggle(i)}
-                    >
-                      <i className="tick">{done(i) && '✓'}</i>
-                      <span>
-                        {listName(i, list.items)}
-                      </span>
-                      <span>{grams(i.grams_to_buy)}</span>
-                    </button>
-                    <Link className="more" to={`/kitchen/${i.id}?week=${start}`} aria-label={`About ${i.name}`}>
-                      ›
-                    </Link>
-                  </div>
-                ))}
+                <div className="group">
+                  {items.map((i) => (
+                    <div key={i.id} className="shop-row">
+                      <button
+                        type="button"
+                        role="checkbox"
+                        aria-checked={done(i)}
+                        className="line"
+                        onClick={() => toggle(i)}
+                      >
+                        <i className="tick">{done(i) && <Icon name="check" size={15} width={3} />}</i>
+                        <span>{listName(i, list.items)}</span>
+                        <b>{i.amount_to_buy}</b>
+                      </button>
+                      <Link
+                        className="more"
+                        to={`/kitchen/${i.id}?week=${start}`}
+                        aria-label={`About ${i.name}`}
+                      >
+                        <Icon name="chevron" size={16} />
+                      </Link>
+                    </div>
+                  ))}
+                </div>
               </div>
             )
           })}
-          <p className="muted small">
-            Raw or dry weight, rounded up to {list.step_g} g.
-          </p>
+          <p className="muted small">Raw or dry weight, rounded up to {list.step_g} g.</p>
         </>
       )}
     </section>

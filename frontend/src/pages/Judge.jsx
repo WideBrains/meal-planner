@@ -26,11 +26,7 @@ const PACK = [
 ]
 const NUMERIC = [...NUMBERS, ...PACK].map(([k]) => k)
 
-const EMPTY = Object.fromEntries([
-  ['name', ''],
-  ['ingredients_text', ''],
-  ...NUMERIC.map((k) => [k, '']),
-])
+const EMPTY = Object.fromEntries([['name', ''], ['ingredients_text', ''], ...NUMERIC.map((k) => [k, ''])])
 
 // Same as LABEL_IMAGE_MAX_EDGE_PX in config.py: the API downscales larger images anyway.
 const MAX_EDGE = 1568
@@ -214,13 +210,9 @@ export default function Judge() {
       </form>
 
       {j && (
-        <section className={`card verdict-${j.verdict}`} style={{ marginTop: 20 }}>
+        <section className={`card tone verdict-${j.verdict}`} style={{ marginTop: 20 }}>
           <h1>{VERDICT_TEXT[j.verdict]}</h1>
-          {j.gap && (
-            <p>
-              It closes a gap: {j.gap}
-            </p>
-          )}
+          {j.gap && <p>It closes a gap: {j.gap}</p>}
           {j.reasons.length > 0 && (
             <>
               <p className="muted small">
@@ -294,11 +286,7 @@ export default function Judge() {
                 </div>
               </fieldset>
               <div className="actions">
-                <button
-                  className="button primary"
-                  disabled={busy !== null || category === ''}
-                  onClick={save}
-                >
+                <button className="button primary" disabled={busy !== null || category === ''} onClick={save}>
                   {busy === 'save' ? 'Saving…' : 'Save and see if it fits'}
                 </button>
               </div>

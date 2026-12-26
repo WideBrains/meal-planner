@@ -156,7 +156,14 @@ export default function Solver() {
           </label>
           <label>
             How many
-            <input type="number" inputMode="numeric" min="1" max="20" value={n} onChange={(e) => setN(e.target.value)} />
+            <input
+              type="number"
+              inputMode="numeric"
+              min="1"
+              max="20"
+              value={n}
+              onChange={(e) => setN(e.target.value)}
+            />
           </label>
           {OVERRIDES.map(([k, label]) => (
             <label key={k}>
@@ -216,8 +223,8 @@ export default function Solver() {
                   </span>
                 </div>
                 <div className="muted small">
-                  Carbs {c.totals.carbs_g} g, fat {c.totals.fat_g} g, fibre {c.totals.fibre_g} g. Raw or
-                  dry weight.
+                  Carbs {c.totals.carbs_g} g, fat {c.totals.fat_g} g, fibre {c.totals.fibre_g} g. Raw or dry
+                  weight.
                 </div>
                 <RecipeDraft mealType={solvedFor} candidate={c} />
               </li>

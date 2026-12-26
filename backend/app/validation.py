@@ -12,13 +12,14 @@ import csv
 import io
 from typing import Literal
 
-from pydantic import BaseModel, Field, ValidationError, field_validator
+from pydantic import BaseModel, Field, ValidationError, computed_field, field_validator
 
 from app.config import (
     ATWATER_CARBS,
     ATWATER_FAT,
     ATWATER_PROTEIN,
     CATEGORIES,
+    DISPLAY_UNITS,
     KCAL_TOLERANCE,
     MEAL_TAGS,
     ROLES,
@@ -96,6 +97,12 @@ class IngredientOut(BaseModel):
     protein_per_100kcal: float | None
     cost_per_10g_protein: float | None
     warnings: list[str]
+
+    @computed_field
+    @property
+    def per(self) -> str:
+        """What the per-100 values are of: milk labels give them per 100 ml (decision 0027)."""
+        return "100 ml" if DISPLAY_UNITS.get(self.name, ("g",))[0] == "ml" else "100 g"
 
 
 def kcal_warnings(kcal: float, protein_g: float, carbs_g: float, fat_g: float) -> list[str]:

@@ -1,5 +1,34 @@
 # Changelog: what was built and why
 
+## 2026-12-26: Full-colour theme, hearts, dish pages and recipe filters
+**What I built** (decision 0028)
+- The canvas design in the app: near-black page, a floating nav (Plan, Shop, Kitchen pill and a
+  round +), meal cards in their colours (breakfast lime, lunch yellow, dinner coral, snack grey)
+  with every macro and its icon, day pills, and coral as the one accent.
+- A heart on each meal and dish: a mark for me that doesn't change how often it comes up.
+- Kitchen: Foods / Dishes / Recipes tabs; the dish list shows names only and opens a dish page
+  with its steps, foods and how often. Recipes can be filtered by protein, calories, carbs, fat
+  and the foods they contain.
+- Shop picks This week or Next week (Plan no longer links to it). Settings shows the version as
+  one line. The Add page has four coloured cards.
+
+**Why**
+I picked this design on the canvas; it reads at a glance which meal is which and what it gives.
+
+## 2026-12-21: Kitchen units, and panels that group each screen
+**What I built** (decision 0027)
+- Amounts use the unit I'd use: milk in ml and L, eggs counted, whey in scoops, oil and ghee in
+  teaspoons, peanut butter and chia in tablespoons, garlic in cloves. Everything else stays in g/kg.
+  The shopping list buys oil in ml and ghee, peanut butter, chia and garlic by weight.
+- Evening prep says "Use about 750 ml milk". Milk's page shows values "In 100 ml".
+- Plan's ring and week sit in a lighter band at the top. Lists (Shop, Kitchen, prep, Settings,
+  a food's week, Week in numbers) are one panel each with thin lines between rows; the recipe steps
+  and "What goes in" have panels too. Meals stay cards.
+
+**Why**
+Grams for milk and eggs meant converting in my head, and text sitting straight on the background
+made long screens hard to scan.
+
 ## 2026-12-20: Settings page, simpler recipe page, ring fixed on iPhone
 **What I built** (decision 0026)
 - Settings, from the icon at the top of Plan: health, the last 4 weeks, and "Check for updates".

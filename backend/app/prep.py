@@ -11,6 +11,7 @@ from dataclasses import dataclass
 
 from app.config import DAIRY_AND_EGG_WORDS, HOME_MADE, QUICK_SOAK, SOAK_LONG, SOAK_SHORT
 from app.planner import is_bean
+from app.units import amount
 
 _SOAK = re.compile(r"\bsoak", re.IGNORECASE)
 _OVERNIGHT = re.compile(r"\b(overnight|night before)\b", re.IGNORECASE)
@@ -89,7 +90,7 @@ def night_before(dishes: list[Dish], bridges: list[tuple[str, int]]) -> list[Tas
         how = SOAK_LONG if is_bean(name) else SOAK_SHORT
         tasks.append(
             Task(
-                f"Soak {sum(g for _d, g in uses)} g {_short(name)}",
+                f"Soak {amount(name, sum(g for _d, g in uses))} {_short(name)}",
                 f"{how}. For {', '.join(d for d, _g in uses)}",
             )
         )
@@ -99,8 +100,8 @@ def night_before(dishes: list[Dish], bridges: list[tuple[str, int]]) -> list[Tas
         milk = math.ceil(grams * ratio / 50) * 50
         tasks.append(
             Task(
-                f"Hang curd to get {grams} g",
-                f"Use about {milk} g {_short(bought)}, already set as curd. "
+                f"Hang curd to get {amount(name, grams)}",
+                f"Use about {amount(bought, milk)} {_short(bought)}, already set as curd. "
                 f"For {', '.join(d for d, _g in uses)}",
             )
         )

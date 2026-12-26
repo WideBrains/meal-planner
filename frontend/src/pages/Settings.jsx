@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { apiGet } from '../api.js'
 import { monday, short, today } from '../foods.js'
-import { Back } from '../ui.jsx'
+import { Icon, TopBar } from '../ui.jsx'
 
 const clock = (iso) =>
   new Date(iso).toLocaleString('en-GB', {
@@ -25,6 +25,7 @@ async function newerVersion() {
   return scripts(page) !== scripts(document)
 }
 
+// One line under the title, not a panel: I rarely need it (0028).
 function Updates() {
   const [state, setState] = useState(null) // 'checking' | 'latest' | 'ready' | 'failed'
   async function check() {
@@ -36,35 +37,35 @@ function Updates() {
     }
   }
   return (
-    <>
-      <h2>Version</h2>
-      <p className="muted small" style={{ marginTop: 0 }} role="status">
-        {state === 'ready'
-          ? 'A newer version is ready.'
-          : state === 'latest'
-            ? 'You have the latest version.'
-            : state === 'failed'
-              ? "Couldn't check. Are you online?"
-              : `This one was made on ${clock(__BUILT__)}.`}
-      </p>
+    <p className="version" role="status">
       {state === 'ready' ? (
-        <button type="button" className="button primary" onClick={() => window.location.reload()}>
-          Update now
-        </button>
+        <>
+          A newer version is ready.{' '}
+          <button type="button" className="link-button" onClick={() => window.location.reload()}>
+            Update now
+          </button>
+        </>
+      ) : state === 'latest' ? (
+        'You have the latest version.'
+      ) : state === 'failed' ? (
+        "Couldn't check. Are you online?"
       ) : (
-        <button type="button" className="button" disabled={state === 'checking'} onClick={check}>
-          {state === 'checking' ? 'Checking…' : 'Check for updates'}
-        </button>
+        <>
+          Version from {clock(__BUILT__)}.{' '}
+          <button type="button" className="link-button" disabled={state === 'checking'} onClick={check}>
+            {state === 'checking' ? 'Checking…' : 'Check for updates'}
+          </button>
+        </>
       )}
-    </>
+    </p>
   )
 }
 
 function Fact({ name, bad, children }) {
   return (
-    <div>
+    <div className={bad ? 'bad' : undefined}>
       <dt>{name}</dt>
-      <dd className={bad ? 'bad' : undefined}>{children}</dd>
+      <dd>{children}</dd>
     </div>
   )
 }
@@ -81,8 +82,9 @@ export default function Settings() {
 
   return (
     <section>
-      <Back />
-      <h1>Settings</h1>
+      <TopBar />
+      <h1 className="page-title">Settings</h1>
+      <Updates />
 
       <h2>Health</h2>
       {!s && !error && <p className="muted">Checking…</p>}
@@ -117,15 +119,19 @@ export default function Settings() {
               <summary>
                 Foods with values to check: {s.foods_to_check.length} of {s.foods}
               </summary>
-              {s.foods_to_check.map((f) => (
-                <Link key={f.id} className="line" to={`/kitchen/${f.id}/edit`}>
-                  <span>
-                    {f.name}
-                    <small>{f.why}</small>
-                  </span>
-                  <span className="muted">›</span>
-                </Link>
-              ))}
+              <div className="group">
+                {s.foods_to_check.map((f) => (
+                  <Link key={f.id} className="line" to={`/kitchen/${f.id}/edit`}>
+                    <span>
+                      {f.name}
+                      <small>{f.why}</small>
+                    </span>
+                    <span className="chev">
+                      <Icon name="chevron" size={16} />
+                    </span>
+                  </Link>
+                ))}
+              </div>
             </details>
           )}
 
@@ -155,14 +161,23 @@ export default function Settings() {
               </Fact>
             </dl>
           )}
-          <Link className="line" to="/insights">
-            <span>Each meal in detail</span>
-            <span className="muted">›</span>
+          <Link
+            className="card tone meal"
+            style={{ '--c': 'var(--breakfast)', marginTop: 12 }}
+            to="/insights"
+          >
+            <div className="hero-head">
+              <div>
+                <p className="label">This week and the last 4</p>
+                <h2>Week in numbers</h2>
+              </div>
+              <span className="heart" aria-hidden="true">
+                <Icon name="chevron" />
+              </span>
+            </div>
           </Link>
         </>
       )}
-
-      <Updates />
     </section>
   )
 }

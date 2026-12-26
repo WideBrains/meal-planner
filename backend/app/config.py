@@ -208,6 +208,34 @@ BASE_PORTION_SHARES = (0.5, 0.75)
 PLAN_STEP_G = 5
 # Foods that come in whole units: grams of one.
 UNIT_GRAMS = {"Eggs": 50}
+# How an amount is shown, by food name: (unit, grams in one unit). Display only: every sum,
+# limit and price still works in grams (decision 0027). Foods not listed show g / kg, because
+# I weigh them. Spoon and clove weights are kitchen averages; correct them here.
+#   ml:   milk labels give values per 100 ml and count 1 ml as 1 g; shown as L from 1000 ml.
+#   egg / scoop / clove: whole counts; an egg is 50 g without shell (as UNIT_GRAMS), a scoop is
+#         my whey scoop (36 g), a garlic clove about 4 g.
+#   tsp / tbsp: halves; a teaspoon of oil is about 4.5 g, of ghee about 5 g; a tablespoon of
+#         peanut butter about 16 g, of chia seeds about 12 g.
+DISPLAY_UNITS = {
+    "Milk (toned)": ("ml", 1.0),
+    "Milk (low fat)": ("ml", 1.0),
+    "Eggs": ("egg", 50.0),
+    "Whey scoop": ("scoop", 36.0),
+    "Cooking oil": ("tsp", 4.5),
+    "Ghee": ("tsp", 5.0),
+    "Peanut butter": ("tbsp", 16.0),
+    "Chia seeds": ("tbsp", 12.0),
+    "Garlic": ("clove", 4.0),
+}
+# The shopping list differs where a food is bought another way: oil by the bottle (ml; oil is
+# about 0.92 g per ml), and ghee, peanut butter, chia and garlic by weight.
+SHOP_UNITS = {
+    "Milk (toned)": ("ml", 1.0),
+    "Milk (low fat)": ("ml", 1.0),
+    "Eggs": ("egg", 50.0),
+    "Whey scoop": ("scoop", 36.0),
+    "Cooking oil": ("ml", 0.92),
+}
 # Whole servings of a packaged product one dish may use.
 MAX_SERVINGS_PER_DISH = 2
 # Foods I make from something I buy: (what to buy, grams of it per gram made). 1 litre of milk

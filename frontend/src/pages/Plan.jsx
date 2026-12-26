@@ -1,5 +1,6 @@
-// Plan: the home page (decisions 0023, 0025). The day's macros, the week's days, the day's meals
-// (swipe left to replace, right to remove) and what to prepare that evening for the next day.
+// Plan: the home page (decisions 0023, 0025, 0028). The day's macros, the week's days, the day's
+// meals as coloured cards (swipe left to replace, right to remove, heart to like) and what to
+// prepare that evening for the next day.
 // This week and next week plan themselves when opened. Every number comes from the API, and day
 // totals already include the top-up.
 import { useEffect, useRef, useState } from 'react'
@@ -10,7 +11,6 @@ import {
   cap,
   dateText,
   dishKey,
-  grams,
   longDay,
   monday,
   short,
@@ -19,7 +19,7 @@ import {
   weekday,
   weekText,
 } from '../foods.js'
-import { MacroRing, Macros } from '../ui.jsx'
+import { Heart, Icon, MEAL_COLOR, MacroRing, Macros } from '../ui.jsx'
 
 const SWIPE_PX = 90 // far enough that scrolling with a slanted thumb never triggers it
 const UNDO_MS = 8000
@@ -137,9 +137,17 @@ function Prep({ title, day }) {
     localStorage.setItem(PREP, JSON.stringify(next))
   }
   return (
-    <>
-      <h2>{title}</h2>
-      <div className="card prep">
+    <section className="card outlined prep" aria-label={title}>
+      <div className="prep-head">
+        <span>
+          <Icon name="moon" />
+        </span>
+        <div>
+          <h2>{title}</h2>
+          <p>For {dateText(day.date, { weekday: 'long' })}</p>
+        </div>
+      </div>
+      <div>
         {day.prep.map((p) => (
           <button
             key={p.title}
@@ -149,7 +157,7 @@ function Prep({ title, day }) {
             className="line"
             onClick={() => toggle(p.title)}
           >
-            <i className="tick">{done.includes(p.title) && '✓'}</i>
+            <i className="tick">{done.includes(p.title) && <Icon name="check" size={15} width={3} />}</i>
             <span>
               {p.title}
               <small>{p.detail}</small>
@@ -157,30 +165,38 @@ function Prep({ title, day }) {
           </button>
         ))}
       </div>
-    </>
+    </section>
   )
 }
 
 function TopUp({ day }) {
   if (day.bridges.length === 0) return null
-  const rest = (k) => Math.max(0, day.meals.reduce((left, m) => left - m[k], day[k]))
+  const rest = (k) =>
+    Math.max(
+      0,
+      day.meals.reduce((left, m) => left - m[k], day[k]),
+    )
   const macros = {
     kcal: rest('kcal'),
     protein_g: rest('protein_g'),
     carbs_g: rest('carbs_g'),
     fat_g: rest('fat_g'),
   }
+  // The snack card: what tops the day up to its numbers. Grey, as it is the one card I don't cook.
   return (
-    <div className="card">
-      <span className="tag">Top up</span>
-      <p className="dish-name">
-        {day.bridges.map((b, i) => (
-          <span key={b.id}>
-            {i > 0 && ' and '}
-            <Link to={`/kitchen/${b.id}?week=${day.date}`}>{short(b.name)}</Link> {grams(b.grams)}
-          </span>
-        ))}
-      </p>
+    <div className="card tone meal" style={{ '--c': MEAL_COLOR.snack }}>
+      <div>
+        <p className="label">Snack, to top up the day</p>
+        <h2>
+          {day.bridges.map((b, i) => (
+            <span key={b.id}>
+              {i > 0 && ' and '}
+              <Link to={`/kitchen/${b.id}?week=${day.date}`}>{short(b.name)}</Link>{' '}
+              <span className="nowrap">{b.amount}</span>
+            </span>
+          ))}
+        </h2>
+      </div>
       <Macros of={macros} />
     </div>
   )
@@ -200,6 +216,15 @@ export default function Plan() {
   const [toast, setToast] = useState(null) // { text, undo }
   const [hint, setHint] = useState(() => !localStorage.getItem(HINT))
   const shown = useRef(start) // replies for a week I've left are dropped
+  const days = useRef(null)
+
+  // The chosen day's pill stays in view; on a phone only four fit. Scrolling the row itself, not
+  // scrollIntoView, so the page doesn't jump.
+  useEffect(() => {
+    const row = days.current
+    const pill = row?.querySelector('[aria-pressed="true"]')
+    if (pill) row.scrollTo({ left: pill.offsetLeft - (row.clientWidth - pill.offsetWidth) / 2 })
+  }, [date])
 
   async function run(request) {
     const week = start
@@ -249,6 +274,25 @@ export default function Plan() {
 
   const rate = (meal, rating) => apiSend('PUT', `/dishes/${meal.dish_id}/rating`, { rating })
 
+  // The heart shows at once; on failure it flips back and says why.
+  async function like(meal, favourite) {
+    const mark = (on) =>
+      setMenu((m) => ({
+        ...m,
+        days: m.days.map((d) => ({
+          ...d,
+          meals: d.meals.map((x) => (x.dish_id === meal.dish_id ? { ...x, favourite: on } : x)),
+        })),
+      }))
+    mark(favourite)
+    try {
+      await apiSend('PUT', `/dishes/${meal.dish_id}/favourite`, { favourite })
+    } catch (e) {
+      mark(!favourite)
+      setError(e.message)
+    }
+  }
+
   // Replace for this day only, or remove from the mix for good. Undo puts the same dish back.
   async function change(meal, remove) {
     setBusy('change')
@@ -290,22 +334,19 @@ export default function Plan() {
   const sunday = addDays(today(), 1) === date && monday(today()) === date
   const past = date < today()
 
+  const goal = menu && { kcal: menu.daily_kcal_max, protein_g: menu.daily_protein_aim }
   return (
     <section>
-      <div className="split-head">
-        <h1>{longDay(date)}</h1>
-        <Link to="/settings" className="icon-link" aria-label="Settings">
-          <svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-            <path d="M3 7h8M17 7h2M3 15h2M11 15h8" />
-            <circle cx="14" cy="7" r="2.6" />
-            <circle cx="8" cy="15" r="2.6" />
-          </svg>
+      <div className="split-head" style={{ marginBottom: 16 }}>
+        <h1>{date === today() ? "Today's plate" : `${dateText(date, { weekday: 'long' })}'s plate`}</h1>
+        <Link to="/settings" className="round small" aria-label="Settings">
+          <Icon name="gear" />
         </Link>
       </div>
       {day ? (
-        <MacroRing of={day} />
+        <MacroRing of={day} goal={goal} />
       ) : (
-        <p className="muted">
+        <p className="card muted">
           {error
             ? 'No plan to show.'
             : !menu
@@ -318,16 +359,16 @@ export default function Plan() {
         </p>
       )}
 
-      <div className="week-nav">
-        <button type="button" aria-label="Previous week" onClick={() => show(addDays(start, -7))}>
-          ‹
+      <p className="week-label">{weekText(start)}</p>
+      <div className="days" ref={days}>
+        <button
+          type="button"
+          className="round"
+          aria-label="Previous week"
+          onClick={() => show(addDays(start, -7))}
+        >
+          <Icon name="back" size={18} />
         </button>
-        <span>{weekText(start)}</span>
-        <button type="button" aria-label="Next week" onClick={() => show(addDays(start, 7))}>
-          ›
-        </button>
-      </div>
-      <div className="week">
         {[0, 1, 2, 3, 4, 5].map((n) => {
           const d = addDays(start, n)
           return (
@@ -338,11 +379,24 @@ export default function Plan() {
               aria-label={longDay(d)}
               onClick={() => show(d)}
             >
-              {weekday(d)}
-              <b>{dateText(d, { day: 'numeric' })}</b>
+              {weekday(d)} {dateText(d, { day: 'numeric' })}
+              {d === today() && (
+                <>
+                  <br />
+                  Today
+                </>
+              )}
             </button>
           )
         })}
+        <button
+          type="button"
+          className="round"
+          aria-label="Next week"
+          onClick={() => show(addDays(start, 7))}
+        >
+          <Icon name="chevron" size={18} />
+        </button>
       </div>
 
       {error && <p className="error pre">{error}</p>}
@@ -370,7 +424,6 @@ export default function Plan() {
       {day && (
         <>
           {sunday && <Prep key={`tonight-${date}`} title="Prepare tonight" day={day} />}
-          {sunday && day.prep.length > 0 && <h2>Meals</h2>}
           {day.protein_short_g > 0 && (
             <p className="warning">
               {day.protein_short_g} g below your {menu.daily_protein_min} g protein minimum.
@@ -385,10 +438,24 @@ export default function Plan() {
                 left={fixed ? undefined : () => change(m, false)}
                 right={fixed || m.dish_id === null ? undefined : () => change(m, true)}
               >
-                <Link className="card" draggable="false" to={`/plan/${date}/${m.meal_type}`}>
-                  <span className="tag">{cap(m.meal_type)}</span>
-                  {m.locked && <span className="tag">Kept</span>}
-                  <p className="dish-name">{m.name}</p>
+                <Link
+                  className="card tone meal"
+                  style={{ '--c': MEAL_COLOR[m.meal_type] }}
+                  draggable="false"
+                  to={`/plan/${date}/${m.meal_type}`}
+                >
+                  <div className="hero-head">
+                    <div>
+                      <p className="label">
+                        {cap(m.meal_type)}
+                        {m.locked && <span className="kept">, kept</span>}
+                      </p>
+                      <h2>{m.name}</h2>
+                    </div>
+                    {m.dish_id !== null && (
+                      <Heart on={m.favourite} label={`Like ${m.name}`} onToggle={(on) => like(m, on)} />
+                    )}
+                  </div>
                   <Macros of={m} />
                 </Link>
               </SwipeCard>
@@ -400,13 +467,13 @@ export default function Plan() {
           )}
           <Prep
             key={`next-${date}`}
-            title={date === today() ? 'Prepare tonight' : `Prepare on ${dateText(date, { weekday: 'long' })} evening`}
+            title={
+              date === today()
+                ? 'Prepare tonight'
+                : `Prepare on ${dateText(date, { weekday: 'long' })} evening`
+            }
             day={next}
           />
-          <Link className="line" style={{ marginTop: 16 }} to={`/shop?week=${start}`}>
-            <span>This week's shopping list</span>
-            <span className="muted">›</span>
-          </Link>
         </>
       )}
 

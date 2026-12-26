@@ -229,7 +229,7 @@ def test_prep_hangs_curd_for_dishes_and_top_up_together():
     raita = Dish("Raita", ("Mix.",), (("Hung curd (home-made)", "protein", 100),))
     [task] = night_before([raita], [("Hung curd (home-made)", 200), ("Whey scoop", 36)])
     assert task.title == "Hang curd to get 300 g"
-    assert "750 g milk" in task.detail
+    assert "750 ml milk" in task.detail
 
 
 def test_soya_is_a_note_on_the_meal_not_an_evening_job():
@@ -243,3 +243,17 @@ def test_soya_is_a_note_on_the_meal_not_an_evening_job():
 def test_prep_shows_other_overnight_steps_as_written():
     tofu = Dish("Tofu tikka", ("Marinate the tofu overnight.",), (("Tofu (firm)", "protein", 200),))
     assert [t.title for t in night_before([tofu], [])] == ["Marinate the tofu overnight."]
+
+
+def test_amounts_use_kitchen_units_but_shop_by_weight_or_volume():
+    """Display units (decision 0027): counts whole, spoons in halves, milk in ml and L."""
+    from app.units import amount, shop_amount
+
+    assert amount("Milk (low fat)", 250) == "250 ml"
+    assert shop_amount("Milk (low fat)", 3350) == "3.35 L"
+    assert amount("Eggs", 100) == "2 eggs"
+    assert amount("Whey scoop", 36) == "1 scoop"
+    assert amount("Cooking oil", 7) == "1½ tsp"
+    assert shop_amount("Cooking oil", 92) == "100 ml"
+    assert shop_amount("Ghee", 10) == "10 g"
+    assert amount("Paneer (full fat)", 1500) == "1.5 kg"

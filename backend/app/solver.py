@@ -17,8 +17,9 @@ from collections.abc import Iterable
 from typing import Literal
 
 import pulp
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, computed_field, model_validator
 
+from app import units
 from app.config import (
     COST_TIEBREAK_EPS,
     SOLVER_MAX_ATTEMPTS,
@@ -87,6 +88,11 @@ class Portion(BaseModel):
     fat_g: float
     fibre_g: float
     cost_inr: float
+
+    @computed_field
+    @property
+    def amount(self) -> str:
+        return units.amount(self.name, self.grams)
 
 
 class Totals(BaseModel):

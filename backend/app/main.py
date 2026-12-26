@@ -46,10 +46,11 @@ from typing import Annotated, Literal
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, ValidationError, computed_field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
+from app import units
 from app.config import (
     ANTHROPIC_API_KEY,
     APP_TOKEN,
@@ -141,6 +142,7 @@ from app.menu import (
 )
 from app.models import (
     DishIdea,
+    FavouriteDish,
     FoodPref,
     Ingredient,
     IngredientAlias,
@@ -348,6 +350,8 @@ def delete_ingredient(ingredient_id: int, db: Db):
         if ing.id in dish.ingredient_ids:
             for link in db.scalars(select(PlannedDish).where(PlannedDish.dish_id == dish.id)):
                 db.delete(link)
+            if (fav := db.get(FavouriteDish, dish.id)) is not None:
+                db.delete(fav)
             db.flush()
             db.delete(dish)
     if (pref := db.get(FoodPref, ing.id)) is not None:
@@ -609,6 +613,7 @@ def list_recipes(db: Db, meal_type: MealTag | None = None):
             meal_type=r.meal_type,
             prep_minutes=r.prep_minutes,
             totals=_recipe_totals(r),
+            foods=[it.ingredient.name for it in r.items],
         )
         for r in db.scalars(query)
         if r.steps and r.id not in planned
@@ -667,6 +672,11 @@ class MealItem(BaseModel):
     category: str
     grams: int
 
+    @computed_field
+    @property
+    def amount(self) -> str:
+        return units.amount(self.name, self.grams)
+
 
 class MealOut(BaseModel):
     meal_type: str
@@ -681,6 +691,7 @@ class MealOut(BaseModel):
     locked: bool
     dish_id: int | None  # None for a recipe I saved myself
     rating: str | None
+    favourite: bool  # hearted on the Plan card; never true without a dish_id (0028)
     items: list[MealItem]  # so a page can show the main grams and link to each food
     note: str | None  # a short soak just before cooking (0025)
 
@@ -689,6 +700,11 @@ class BridgeOut(BaseModel):
     id: int
     name: str
     grams: int
+
+    @computed_field
+    @property
+    def amount(self) -> str:
+        return units.amount(self.name, self.grams)
 
 
 class PrepOut(BaseModel):
@@ -729,6 +745,11 @@ class ShoppingItem(BaseModel):
     grams_to_buy: int
     cost_inr: float
     bridge: bool  # needed only for bridges
+
+    @computed_field
+    @property
+    def amount_to_buy(self) -> str:
+        return units.shop_amount(self.name, self.grams_to_buy)
 
 
 class ShoppingOut(BaseModel):
@@ -1055,6 +1076,7 @@ def _menu_out(db: Session, start: date, notes: list[str] | None = None) -> MenuO
     names = {i.id: i.name for i in db.scalars(select(Ingredient))}
     categories = {i.id: i.category for i in db.scalars(select(Ingredient))}
     ratings = {d.id: d.rating for d in db.scalars(select(DishIdea))}
+    favourites = set(db.scalars(select(FavouriteDish.dish_id)))
     eggs = frozenset(i for i, name in names.items() if is_egg(name))
     errors = check_menu(slots, recipes, _history(db, start), limits, budget, eggs) if slots else []
     stored = {r.id: r for r in db.scalars(select(Recipe).where(Recipe.id.in_(set(slots.values()))))}
@@ -1081,6 +1103,7 @@ def _menu_out(db: Session, start: date, notes: list[str] | None = None) -> MenuO
                     locked=row.locked,
                     dish_id=r.dish_id,
                     rating=ratings.get(r.dish_id),
+                    favourite=r.dish_id in favourites,
                     items=[
                         MealItem(id=i, name=names[i], category=categories[i], grams=g)
                         for i, g in r.items
@@ -1294,12 +1317,18 @@ class DishOut(BaseModel):
     ingredients: list[str]
     steps: list[str]
     rating: str
+    favourite: bool
+
+
+class FavouriteRequest(BaseModel):
+    favourite: bool
 
 
 @app.get("/dishes", response_model=list[DishOut])
 def list_dishes(db: Db):
     names = {i.id: i.name for i in db.scalars(select(Ingredient))}
     ideas = _Kitchen(db).ideas
+    favourites = set(db.scalars(select(FavouriteDish.dish_id)))
     return [
         DishOut(
             id=d.id,
@@ -1309,6 +1338,7 @@ def list_dishes(db: Db):
             ingredients=[names[i] for i in d.ingredient_ids if i in names],
             steps=d.steps,
             rating=d.rating,
+            favourite=d.id in favourites,
         )
         for d in db.scalars(select(DishIdea).order_by(DishIdea.name))
     ]
@@ -1322,6 +1352,21 @@ def rate_dish(dish_id: int, body: RateRequest, db: Db):
     if dish is None:
         raise HTTPException(404, "Dish not found")
     dish.rating = body.rating
+    db.commit()
+    return Response(status_code=204)
+
+
+@app.put("/dishes/{dish_id}/favourite", status_code=204)
+def favourite_dish(dish_id: int, body: FavouriteRequest, db: Db):
+    """Heart or un-heart a dish (decision 0028). Setting what is already set is fine, so a
+    double tap on a slow phone can't fail."""
+    if db.get(DishIdea, dish_id) is None:
+        raise HTTPException(404, "Dish not found")
+    mark = db.get(FavouriteDish, dish_id)
+    if body.favourite and mark is None:
+        db.add(FavouriteDish(dish_id=dish_id))
+    elif not body.favourite and mark is not None:
+        db.delete(mark)
     db.commit()
     return Response(status_code=204)
 

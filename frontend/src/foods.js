@@ -54,9 +54,9 @@ export const weekText = (start) =>
 export function usesOf(menu, id) {
   return menu.days.flatMap((d) => [
     ...d.meals.flatMap((m) =>
-      m.items.filter((i) => i.id === id).map((i) => ({ date: d.date, meal: m, grams: i.grams })),
+      m.items.filter((i) => i.id === id).map((i) => ({ date: d.date, meal: m, grams: i.grams, amount: i.amount })),
     ),
-    ...d.bridges.filter((b) => b.id === id).map((b) => ({ date: d.date, meal: null, grams: b.grams })),
+    ...d.bridges.filter((b) => b.id === id).map((b) => ({ date: d.date, meal: null, grams: b.grams, amount: b.amount })),
   ])
 }
 

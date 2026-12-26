@@ -59,9 +59,7 @@ export default function Import() {
       const { lines: got, ...rest } = out
       setFound(rest)
       // `auto` = the grams the conversion gave for the matched ingredient; `grams` = typed.
-      setLines(
-        got.map((l) => ({ ...l, auto: l.grams, grams: '', ignored: l.status === 'ignored' })),
-      )
+      setLines(got.map((l) => ({ ...l, auto: l.grams, grams: '', ignored: l.status === 'ignored' })))
       setServings(String(out.servings))
     } catch (err) {
       setError(err.message)
@@ -166,17 +164,15 @@ export default function Import() {
         <section className="card" style={{ marginTop: 20 }}>
           <h1>{found.title}</h1>
           <p className="muted small">
-            From {found.source === 'text' ? 'pasted text' : found.source}. Grams are raw or dry,
-            for the whole recipe.
+            From {found.source === 'text' ? 'pasted text' : found.source}. Grams are raw or dry, for the whole
+            recipe.
           </p>
           {found.warnings.map((w) => (
             <p key={w} className="warning small">
               {w}
             </p>
           ))}
-          {found.match_error && (
-            <p className="warning small">Matching didn't run: {found.match_error}</p>
-          )}
+          {found.match_error && <p className="warning small">Matching didn't run: {found.match_error}</p>}
 
           <ul className="list" style={{ marginTop: 12 }}>
             {lines.map((l, i) => (
@@ -212,11 +208,7 @@ export default function Import() {
                 )}
                 <div className="actions small" style={{ marginTop: 6 }}>
                   {!l.ignored && l.status === 'confirm' && (
-                    <button
-                      type="button"
-                      className="button"
-                      onClick={() => remember(i, l.ingredient_id)}
-                    >
+                    <button type="button" className="button" onClick={() => remember(i, l.ingredient_id)}>
                       Yes, {l.ingredient_name}
                     </button>
                   )}
@@ -234,9 +226,7 @@ export default function Import() {
                     <button
                       type="button"
                       className="button"
-                      onClick={() =>
-                        update(i, { ignored: false, status: 'unknown', ingredient_id: null })
-                      }
+                      onClick={() => update(i, { ignored: false, status: 'unknown', ingredient_id: null })}
                     >
                       Use it
                     </button>
@@ -269,8 +259,8 @@ export default function Import() {
             </label>
             {open.length > 0 && (
               <p className="muted small">
-                {open.length === 1 ? '1 line still needs' : `${open.length} lines still need`} a choice.
-                Until then, the check leaves {open.length === 1 ? 'it' : 'them'} out.
+                {open.length === 1 ? '1 line still needs' : `${open.length} lines still need`} a choice. Until
+                then, the check leaves {open.length === 1 ? 'it' : 'them'} out.
               </p>
             )}
             <div className="actions">
@@ -288,7 +278,7 @@ export default function Import() {
       )}
 
       {check && (
-        <section className={`card ${check.fit.fits ? 'verdict-base' : 'verdict-reject'}`}>
+        <section className={`card tone ${check.fit.fits ? 'verdict-base' : 'verdict-reject'}`}>
           <h1>
             {check.fit.fits ? 'Fits my day' : "Doesn't fit my day"}
             {check.missing.length > 0 && ' (incomplete)'}
@@ -321,8 +311,8 @@ export default function Import() {
 
           {check.fit.fits ? (
             <p className="small" style={{ marginTop: 12 }}>
-              Leaves {check.fit.rest_kcal} kcal and {check.fit.rest_protein_g} g protein for the
-              other meals (one whey scoop already counted).
+              Leaves {check.fit.rest_kcal} kcal and {check.fit.rest_protein_g} g protein for the other meals
+              (one whey scoop already counted).
             </p>
           ) : (
             <ul className="small">

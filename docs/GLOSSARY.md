@@ -3,7 +3,9 @@
 - bridge: something added to a day only when its meals fall short: whey, a hung curd bowl or a
   packaged product. Not a meal (decision 0022)
 - dish book: every dish the planner may pick: name, foods and steps, no grams (decision 0022)
-- rating: More, Less or Remove (stored as `never`) on a dish or a food; Remove keeps it out until I bring it back
+- rating: More, Normal or Less on a dish or a food, or Never ("Never show this dish" / "Never use this food"), which keeps it out until I bring it back
+- favourite: a heart on a dish. Only a mark for me; the planner ignores it (decision 0028)
+- accent: coral, meaning "chosen, done or do this". Meal and macro colours mean the meal or macro (0028)
 - aim / floor: the planner must reach the floor (130 g protein) and tries for the aim (150 g)
 - dense base: a protein food with at least 9.5 g protein per 100 kcal (soya, tofu, low-fat paneer)
 - serving: a fixed helping I enter for a food; the planner uses whole servings only
@@ -11,7 +13,9 @@
 - flavour: oil, spices, aromatics. Small quantities, usually capped
 - solver: code that picks gram quantities so a meal meets its limits
 - constraint: a hard limit (kcal max, protein min, fibre min, cost max)
-- basis: the state a macro value refers to (raw/dry weight, per 100 g)
+- basis: the state a macro value refers to (raw/dry weight, per 100 g; milk per 100 ml)
+- amount: grams shown in a kitchen unit ("250 ml", "2 eggs", "1½ tsp"); display only (decision 0027)
+- group / band: a list shown as one panel with lines between rows; the lighter panel at the top of Plan
 - settings: the single row of my limits: daily kcal cap, daily protein floor, daily budget (INR).
   Its per-meal columns are unused (decision 0021)
 - seed: loading data/ingredients_seed.csv into the DB; upserts by name, safe to re-run

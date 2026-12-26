@@ -16,8 +16,9 @@ import re
 from dataclasses import dataclass
 from datetime import date, timedelta
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, computed_field
 
+from app import units
 from app.config import (
     INSIGHTS_PROTEIN_CATEGORIES,
     INSIGHTS_SUMMARY_MAX_CHARS,
@@ -58,6 +59,11 @@ class UsedIngredient(BaseModel):
     name: str
     meals: int  # planned meals it appears in
     grams: int  # total raw/dry grams over the window
+
+    @computed_field
+    @property
+    def amount(self) -> str:
+        return units.amount(self.name, self.grams)
 
 
 class ProteinSource(BaseModel):

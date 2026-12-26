@@ -54,6 +54,7 @@ flowchart LR
   API -->|stored week re-checked on read| Menu[menu.py: check_menu]
   API -->|menu_history rows| DB
   API -->|the day's dishes and bridges| Prep[prep.py: night_before, quick_note]
+  API -->|grams to kitchen units, for every amount shown| Units[units.py: amount, shop_amount]
   API -->|day totals, home-made foods to what I buy| Shop[menu.py: day_totals, buy_instead, shopping_list]
   FE -->|label photo, base64 JPEG| API
   API -->|read_label| LLMmod
@@ -127,22 +128,26 @@ flowchart LR
 - `backend/app/seed.py`: `upsert_ingredients` (shared with the import endpoint) and the seed
   script, which validates the CSV with `parse_csv`; creates the settings row if missing.
 - `frontend/src` (layout and look: decision 0023): `main.jsx` (HashRouter, decision 0002), `App.jsx`
-  (shell, routes, token form; bottom nav Plan, Shop, Kitchen and +), `api.js` (`apiGet`, `apiSend`,
+  (shell, routes, token form; floating nav Plan, Shop, Kitchen and a round +, decision 0028), `api.js` (`apiGet`, `apiSend`,
   readable API errors), `foods.js` (name, amount and date helpers, `usesOf`: where a food
-  is used in a week), `ui.jsx` (small shared pieces: rating buttons, choices, bars, dish card),
+  is used in a week), `ui.jsx` (small shared pieces: icons, macro pill, ring, rating and never buttons, choices, segments, top bar, heart; meal colours),
   `styles.css`, `assets/fonts` (Gabarito and its licence).
 - Plan: `pages/Plan.jsx` (macro ring, days, swipeable meals with Undo, evening prep; plans this week and the next if empty; decision 0025),
   `pages/Meal.jsx` (grams, swap, keep, rating, steps, other days with the same food),
   `pages/Settings.jsx` (health, 4-week totals, update check; `GET /status`, decision 0026),
   `pages/Insights.jsx` (opened from Settings; week in numbers: limits, averages, protein by source, optional summary).
 - Shop: `pages/Shop.jsx` (grouped list; ticks in localStorage per week, with the amount ticked; no prices unless over budget).
-- Kitchen: `pages/Kitchen.jsx` (foods, dishes, my recipes, CSV import), `pages/Food.jsx` (one food: value,
+- Kitchen: `pages/Kitchen.jsx` (foods, dish names, recipes with filters on the phone, CSV import), `pages/Dish.jsx`
+  (one dish of the book: steps, foods, heart, how often; decision 0028), `pages/Food.jsx` (one food: value,
   days used, dishes, rating), `pages/Fit.jsx` (product verdict, "Use it this week"),
   `pages/RecipeDetail.jsx` (a saved recipe; exports `Steps`).
 - +: `pages/Add.jsx` links to `Judge.jsx`, `Import.jsx`, `IngredientForm.jsx` (also edits) and
   `Solver.jsx` (limits, candidates, draft, save).
 - `backend/app/prep.py` (decision 0025): pure functions. `night_before` (soaks, curd to hang and other
   overnight steps for one day, read from the dish steps), `quick_note` (soya). Used by `_menu_out`.
+- `backend/app/units.py` (decision 0027): `amount` and `shop_amount` turn grams into "250 ml",
+  "2 eggs", "1½ tsp" from `DISPLAY_UNITS` / `SHOP_UNITS` in config. Display only; the API adds the
+  text as a computed `amount` / `amount_to_buy` field beside the grams. Prep notes use it too.
 - `backend/app/planner.py` (decision 0022): pure functions. `Idea` (a dish-book entry, or a saved
   recipe with fixed grams), `Meal`, `Bridge`, `DayPlan`; `portion_for` / `unit_for` (gram range and
   smallest step of a food), `_choices` (every variety rule), `plan_days` (random dishes per day,
@@ -154,13 +159,13 @@ flowchart LR
   `day_totals`, `pick_bridge` (the scoop Import assumes), `buy_instead` (hung curd -> milk),
   `shopping_list` (sum, round up to a step or a serving, cost of the rounded amount).
 - `backend/app/models.py` also (0022): `DishIdea` (dish book: name, meals, food ids, steps, rating),
-  `PlannedDish` (which dish a planned recipe came from), `FoodPref` (serving size, rating, whether
+  `PlannedDish` (which dish a planned recipe came from), `FavouriteDish` (hearted dishes, 0028), `FoodPref` (serving size, rating, whether
   dishes were written).
 - `backend/app/models.py` also: `Settings.daily_protein_min`, `daily_kcal_max`; `MenuHistory`
   (date, meal_type, recipe_id, locked; unique per date + meal type).
 - `backend/app/main.py` also: `GET /menu?start=`, `POST /menu/generate`, `/menu/lock`, `/menu/swap`,
   `/menu/use` (put a product into this week), `GET /menu/shopping?start=`, `GET /dishes`,
-  `PUT /dishes/{id}/rating`, `GET/PUT /ingredients/{id}/pref`, `GET /products/{id}/fit`. `_Kitchen`
+  `PUT /dishes/{id}/rating`, `PUT /dishes/{id}/favourite` (0028), `GET/PUT /ingredients/{id}/pref`, `GET /products/{id}/fit`. `_Kitchen`
   loads what the planner needs; `_write_new_dishes` asks Claude for missing dishes;
   `_shopper` prices a shopping list (shared with planning, decision 0024); `_plan_and_store` saves the result and drops planned recipes no week uses.
 - `backend/app/products.py` (Phase 5, decisions 0013, 0014): pure functions. `LabelIn`
