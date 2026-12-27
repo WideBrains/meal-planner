@@ -1,5 +1,17 @@
 # Changelog: what was built and why
 
+## 2026-12-27: The app opens from the phone
+**What I built** (decision 0033)
+- This week's and next week's menus with their recipes, both shopping lists, foods, dishes and
+  saved recipes are kept on the phone. Every page opens from there, also without signal, and is
+  brought up to date in the background. App updates no longer clear it.
+- Swaps, hearts and ratings work at once; if the server is asleep they wait for it.
+- Next week plans itself from Friday when the app is opened.
+- The "waking the server" note is gone.
+
+**Why**
+Saving only the menu wasn't enough: Shop, Kitchen and every change still waited for the server.
+
 ## 2026-12-27: No more waiting for the server to wake
 **What I built** (decision 0032)
 - Plan and the meal page show the last menu saved on the phone at once, and unlock changes when

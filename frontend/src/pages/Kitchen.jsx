@@ -1,10 +1,10 @@
 // Kitchen: what the planner can work with (decisions 0023, 0028): my foods, the dish book and the
 // recipes I saved. Lists are small, so filtering (the recipe filters too) happens on the phone.
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { apiGet, apiSend } from '../api.js'
 import { MEAL_TAGS, ROLES, cap, listName, short } from '../foods.js'
-import { Choice, Icon, MEAL_COLOR, Macros, Segments } from '../ui.jsx'
+import { change, useSaved } from '../saved.js'
+import { Choice, Icon, Loading, MEAL_COLOR, Macros, Segments } from '../ui.jsx'
 
 const TABS = [
   ['foods', 'Foods'],
@@ -13,23 +13,14 @@ const TABS = [
 ]
 const ANY_MEAL = [['all', 'Any meal'], ...MEAL_TAGS.map((t) => [t, cap(t)])]
 
-// Loads one list; `reload` is for after an import.
-function useList(path) {
-  const [rows, setRows] = useState(null)
-  const [error, setError] = useState(null)
-  const reload = () =>
-    apiGet(path)
-      .then(setRows)
-      .catch((e) => setError(e.message))
-  useEffect(() => {
-    reload()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [path])
-  return { rows, setRows, error, setError, reload }
-}
-
 const Status = ({ rows, error }) =>
-  error ? <p className="error pre">{error}</p> : rows === null ? <p>Loading…</p> : null
+  rows ? null : error ? (
+    <p className="error pre">{error}</p>
+  ) : (
+    <p>
+      <Loading />
+    </p>
+  )
 
 function Search({ value, onChange, label }) {
   return (
@@ -71,7 +62,7 @@ function FoodRows({ foods, all }) {
 }
 
 function Foods() {
-  const { rows, error, reload } = useList('/ingredients')
+  const { data: rows, error } = useSaved('/ingredients')
   const [query, setQuery] = useState('')
   const [role, setRole] = useState('all')
   const [tag, setTag] = useState('all')
@@ -83,13 +74,12 @@ function Foods() {
     if (!file) return
     setImportMsg(null)
     try {
-      const res = await apiSend('POST', '/ingredients/import', await file.text(), 'text/csv')
+      const res = await change('POST', '/ingredients/import', await file.text(), 'text/csv')
       const warn = res.warnings.map((w) => `${w.name}: ${w.warnings.join('; ')}`)
       setImportMsg({
         ok: true,
         text: [`Imported: ${res.inserted} new, ${res.updated} updated.`, ...warn].join('\n'),
       })
-      reload()
     } catch (err) {
       setImportMsg({ ok: false, text: `Nothing imported.\n${err.message}` })
     }
@@ -160,7 +150,7 @@ function Foods() {
 
 // Names only; how often a dish comes up is set on its own page (0028).
 function Dishes() {
-  const { rows, error } = useList('/dishes')
+  const { data: rows, error } = useSaved('/dishes')
   const [query, setQuery] = useState('')
   const [removed, setRemoved] = useState(false)
 
@@ -302,7 +292,7 @@ function Recipes() {
   const [tag, setTag] = useState('all')
   const [filters, setFilters] = useState(NO_FILTERS)
   const [open, setOpen] = useState(false)
-  const { rows, error } = useList('/recipes')
+  const { data: rows, error } = useSaved('/recipes')
   const shown = (rows || []).filter((r) => (tag === 'all' || r.meal_type === tag) && matches(r, filters))
   const foods = [...new Set((rows || []).flatMap((r) => r.foods))].sort()
   // The active filters as chips I can take off one by one.

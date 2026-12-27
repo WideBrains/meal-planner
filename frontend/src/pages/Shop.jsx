@@ -4,9 +4,9 @@
 // links here, so the week is picked on the page (0028).
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { apiGet } from '../api.js'
 import { addDays, listName, monday, rupees, today, weekText } from '../foods.js'
-import { Choice, Icon } from '../ui.jsx'
+import { shopPath, useSaved } from '../saved.js'
+import { Choice, Icon, Loading } from '../ui.jsx'
 
 const GROUPS = [
   ['protein', 'Protein'],
@@ -28,17 +28,11 @@ function loadTicks(start) {
 export default function Shop() {
   const [params, setParams] = useSearchParams()
   const start = monday(params.get('week') || today())
-  const [list, setList] = useState(null)
-  const [error, setError] = useState(null)
+  const { data: list, error } = useSaved(shopPath(start))
   const [ticks, setTicks] = useState({}) // { food id: grams when ticked }
 
   useEffect(() => {
-    setList(null)
-    setError(null)
     setTicks(loadTicks(start))
-    apiGet(`/menu/shopping?start=${start}`)
-      .then(setList)
-      .catch((e) => setError(e.message))
   }, [start])
 
   // The amount is stored so that a tick only counts while it covers what the plan now needs.
@@ -63,7 +57,14 @@ export default function Shop() {
       onChange={(w) => setParams({ week: w }, { replace: true })}
     />
   )
-  if (!list) return error ? <p className="error pre">{error}</p> : <p>Loading…</p>
+  if (!list)
+    return error ? (
+      <p className="error pre">{error}</p>
+    ) : (
+      <p>
+        <Loading />
+      </p>
+    )
   const left = list.items.filter((i) => !done(i)).length
 
   return (

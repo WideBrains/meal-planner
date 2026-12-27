@@ -109,7 +109,7 @@ export default function Settings() {
                 : 'No key, so no scanning or new dishes'}
             </Fact>
             <Fact name="This week">{s.this_week ? 'Planned' : 'Plans when you open it'}</Fact>
-            <Fact name="Next week">{s.next_week ? 'Planned' : 'Plans when you open it'}</Fact>
+            <Fact name="Next week">{s.next_week ? 'Planned' : 'Plans on Friday, or when you open it'}</Fact>
             {s.foods_without_dishes.length > 0 && (
               <Fact name="Waiting for dishes">{s.foods_without_dishes.map(short).join(', ')}</Fact>
             )}

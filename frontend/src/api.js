@@ -65,16 +65,58 @@ async function handle(res) {
   return body
 }
 
-export async function apiGet(path) {
-  return handle(await fetch(`${API_URL}${path}`, { headers: authHeaders() }))
+// The free server sleeps when idle and needs about a minute to start (0032). While it starts, a
+// request can hang or fail, and a failed change can't just be sent twice, so after a quiet spell
+// /health is asked until it answers, and only then the real request goes out, once.
+const AWAKE_MS = 10 * 60_000 // Render stops it after 15 idle minutes
+const WAKE_MAX_MS = 100_000 // measured 47 to 53 s; past this something else is wrong
+const KNOCK_MS = 30_000 // iOS drops a request after 60 s
+const UNREACHABLE = "Can't reach the server. Check your connection and try again."
+let lastReply = 0
+let waking = null
+
+async function knock() {
+  const until = Date.now() + WAKE_MAX_MS
+  while (navigator.onLine && Date.now() < until) {
+    try {
+      const res = await fetch(`${API_URL}/health`, { signal: AbortSignal.timeout(KNOCK_MS) })
+      if (res.ok) {
+        lastReply = Date.now()
+        return
+      }
+    } catch {
+      // still starting, or no signal: they look the same from here
+    }
+    await new Promise((r) => setTimeout(r, 2000))
+  }
+  throw new Error(UNREACHABLE)
 }
 
+async function request(path, options) {
+  if (Date.now() - lastReply > AWAKE_MS) {
+    waking ??= knock().finally(() => {
+      waking = null
+    })
+    await waking
+  }
+  let res
+  try {
+    res = await fetch(`${API_URL}${path}`, options)
+  } catch {
+    lastReply = 0
+    throw new Error(UNREACHABLE)
+  }
+  lastReply = Date.now()
+  return handle(res)
+}
+
+export const apiGet = (path) => request(path, { headers: authHeaders() })
+
 // JSON by default; pass a string plus contentType for raw bodies such as CSV text.
-export async function apiSend(method, path, body, contentType = 'application/json') {
-  const res = await fetch(`${API_URL}${path}`, {
+export function apiSend(method, path, body, contentType = 'application/json') {
+  return request(path, {
     method,
     headers: body === undefined ? authHeaders() : { ...authHeaders(), 'Content-Type': contentType },
     body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body),
   })
-  return handle(res)
 }

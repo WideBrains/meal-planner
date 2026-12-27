@@ -5,7 +5,6 @@
 // totals already include the top-up.
 import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { apiGet, apiSend } from '../api.js'
 import {
   addDays,
   cap,
@@ -19,40 +18,20 @@ import {
   weekday,
   weekText,
 } from '../foods.js'
-import { savedMenu, saveMenu } from '../saved.js'
-import { Heart, Icon, MEAL_COLOR, MacroRing, Macros } from '../ui.jsx'
+import { changeMenu, loadWeek, menuPath, saved, setDish, useCopy } from '../saved.js'
+import { Heart, Icon, Loading, MEAL_COLOR, MacroRing, Macros } from '../ui.jsx'
 
 const SWIPE_PX = 90 // far enough that scrolling with a slanted thumb never triggers it
 const UNDO_MS = 8000
-const WAKING_MS = 1500 // an awake server answers sooner; past this it is probably starting up
 const HINT = 'swiped' // set after my first swipe, then the hint goes away
 const PREP = 'prep' // { date: [ticked titles] }
-
-// One planning request per week at a time: React's dev mode runs effects twice, and two at once
-// would both try to fill the same empty week.
-const planning = {}
-function generate(start) {
-  planning[start] ??= apiSend('POST', '/menu/generate', { start, today: today() }).finally(() => {
-    delete planning[start]
-  })
-  return planning[start]
-}
-
-// A week's menu, planned first if it is this week or the next. Weeks further ahead stay empty, so
-// looking around doesn't use up dishes.
-async function loadWeek(start, onPlanning = () => {}) {
-  const menu = await apiGet(`/menu?start=${start}`)
-  const thisWeek = monday(today())
-  if (menu.days.length > 0 || start < thisWeek || start > addDays(thisWeek, 7)) return menu
-  onPlanning()
-  return generate(start)
-}
 
 // A card I can push left or right. The vertical direction stays with the page (touch-action), so
 // scrolling works as usual. `left` and `right` return a promise; undefined = not possible.
 function SwipeCard({ left, right, disabled, children }) {
   const [x, setX] = useState(0)
   const [held, setHeld] = useState(false)
+  const [busy, setBusy] = useState(false) // the card is off to the side until the server answers
   const from = useRef(null) // where the finger went down
   const dragged = useRef(false)
 
@@ -81,7 +60,9 @@ function SwipeCard({ left, right, disabled, children }) {
     const go = dragged.current && Math.abs(dx) >= SWIPE_PX && (dx < 0 ? left : right)
     if (!go) return setX(0)
     setX(Math.sign(dx) * e.currentTarget.offsetWidth)
+    setBusy(true)
     await go()
+    setBusy(false)
     setX(0) // a new dish is a new card; this brings back the old one if it failed
   }
   function cancel() {
@@ -94,7 +75,7 @@ function SwipeCard({ left, right, disabled, children }) {
     <div className="swipe">
       {x !== 0 && (
         <span className={x < 0 ? 'swipe-under end' : 'swipe-under'} aria-hidden="true">
-          {x < 0 ? 'Replace' : 'Remove'}
+          {x < 0 ? (busy ? 'Replacing…' : 'Replace') : busy ? 'Removing…' : 'Remove'}
         </span>
       )}
       <div
@@ -211,10 +192,8 @@ export default function Plan() {
   const start = monday(picked)
   const date = picked < start ? start : picked // on Sunday, show Monday
   const saturday = addDays(start, 5)
-  const [menu, setMenu] = useState(() => savedMenu(start))
-  const [fresh, setFresh] = useState(false) // false while the menu is the phone's saved copy
-  const [waking, setWaking] = useState(false)
-  const [after, setAfter] = useState(null) // next week's menu, loaded on a Saturday for its prep
+  const menu = useCopy(menuPath(start)) // the phone's copy, updated when the server answers (0033)
+  const after = useCopy(menuPath(addDays(start, 7))) // a Saturday's prep is for next week
   const [error, setError] = useState(null)
   const [busy, setBusy] = useState(null) // 'plan' | 'change' | null
   const [toast, setToast] = useState(null) // { text, undo }
@@ -235,11 +214,7 @@ export default function Plan() {
     const here = () => shown.current === week
     setError(null)
     try {
-      const m = await request()
-      if (here()) {
-        setMenu(m)
-        setFresh(true)
-      }
+      await request()
       return here()
     } catch (e) {
       if (here()) setError(e.message)
@@ -248,44 +223,27 @@ export default function Plan() {
       if (here()) setBusy(null)
     }
   }
-  const load = () => run(() => loadWeek(start, () => shown.current === start && setBusy('plan')))
+  const load = () =>
+    run(async () => {
+      try {
+        await loadWeek(start, () => shown.current === start && setBusy('plan'))
+      } catch (e) {
+        if (!saved(menuPath(start))?.days.length) throw e // with a plan on screen, nothing is wrong
+      }
+    })
 
   useEffect(() => {
     shown.current = start
-    setMenu(savedMenu(start))
-    setFresh(false)
-    setAfter(savedMenu(addDays(start, 7)))
     setToast(null)
     setBusy(null)
     load()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [start])
 
-  useEffect(() => {
-    if (fresh && menu) saveMenu(menu)
-  }, [fresh, menu])
-
-  useEffect(() => {
-    setWaking(false)
-    if (fresh || error) return
-    const timer = setTimeout(() => setWaking(true), WAKING_MS)
-    return () => clearTimeout(timer)
-  }, [fresh, error, start])
-
   // Saturday's evening jobs are for Monday, which is in the next week.
-  const planned = fresh && menu?.days.length > 0
+  const planned = menu?.days.length > 0
   useEffect(() => {
-    if (date !== saturday || !planned) return
-    let current = true
-    loadWeek(addDays(start, 7))
-      .then((m) => {
-        saveMenu(m)
-        if (current) setAfter(m)
-      })
-      .catch(() => {}) // the same error shows when I open that week
-    return () => {
-      current = false
-    }
+    if (date === saturday && planned) loadWeek(addDays(start, 7)).catch(() => {}) // it shows its error itself
   }, [date, saturday, start, planned])
 
   useEffect(() => {
@@ -294,23 +252,13 @@ export default function Plan() {
     return () => clearTimeout(timer)
   }, [toast])
 
-  const rate = (meal, rating) => apiSend('PUT', `/dishes/${meal.dish_id}/rating`, { rating })
+  const rate = (meal, rating, old) => setDish(meal.dish_id, 'rating', rating, old)
 
-  // The heart shows at once; on failure it flips back and says why.
   async function like(meal, favourite) {
-    const mark = (on) =>
-      setMenu((m) => ({
-        ...m,
-        days: m.days.map((d) => ({
-          ...d,
-          meals: d.meals.map((x) => (x.dish_id === meal.dish_id ? { ...x, favourite: on } : x)),
-        })),
-      }))
-    mark(favourite)
+    setError(null)
     try {
-      await apiSend('PUT', `/dishes/${meal.dish_id}/favourite`, { favourite })
+      await setDish(meal.dish_id, 'favourite', favourite, meal.favourite)
     } catch (e) {
-      mark(!favourite)
       setError(e.message)
     }
   }
@@ -323,11 +271,11 @@ export default function Plan() {
     localStorage.setItem(HINT, '1')
     const slot = slotOf(date, meal)
     const ok = await run(async () => {
-      if (remove) await rate(meal, 'never')
+      if (remove) await rate(meal, 'never', meal.rating)
       try {
-        return await apiSend('POST', '/menu/swap', slot)
+        await changeMenu('/menu/swap', slot)
       } catch (e) {
-        if (remove) await rate(meal, meal.rating) // nothing to replace it with: keep it
+        if (remove) await rate(meal, meal.rating, 'never') // nothing to replace it with: keep it
         throw e
       }
     })
@@ -338,8 +286,8 @@ export default function Plan() {
         setToast(null)
         setBusy('change')
         run(async () => {
-          if (remove) await rate(meal, meal.rating)
-          return apiSend('POST', '/menu/swap', { ...slot, put: dishKey(meal) })
+          if (remove) await rate(meal, meal.rating, 'never')
+          await changeMenu('/menu/swap', { ...slot, put: dishKey(meal) })
         })
       },
     })
@@ -369,15 +317,17 @@ export default function Plan() {
         <MacroRing of={day} goal={goal} />
       ) : (
         <p className="card muted">
-          {error
-            ? 'No plan to show.'
-            : !menu
-              ? busy === 'plan'
-                ? 'Planning your week…'
-                : 'Loading…'
-              : saturday < today() || past
-                ? 'Nothing was planned for this day.'
-                : 'Not planned yet. A week plans itself from the week before.'}
+          {error ? (
+            'No plan to show.'
+          ) : busy === 'plan' ? (
+            'Planning your week…'
+          ) : !menu ? (
+            <Loading />
+          ) : saturday < today() || past ? (
+            'Nothing was planned for this day.'
+          ) : (
+            'Not planned yet. A week plans itself from the week before.'
+          )}
         </p>
       )}
 
@@ -422,7 +372,7 @@ export default function Plan() {
       </div>
 
       {error && <p className="error pre">{error}</p>}
-      {error && !fresh && (
+      {error && !day && (
         <button type="button" className="button primary" onClick={load}>
           Try again
         </button>
@@ -456,7 +406,7 @@ export default function Plan() {
             return (
               <SwipeCard
                 key={`${date}-${m.meal_type}-${m.recipe_id}`}
-                disabled={busy !== null || !fresh}
+                disabled={busy !== null}
                 left={fixed ? undefined : () => change(m, false)}
                 right={fixed || m.dish_id === null ? undefined : () => change(m, true)}
               >
@@ -475,12 +425,7 @@ export default function Plan() {
                       <h2>{m.name}</h2>
                     </div>
                     {m.dish_id !== null && (
-                      <Heart
-                        on={m.favourite}
-                        disabled={!fresh}
-                        label={`Like ${m.name}`}
-                        onToggle={(on) => like(m, on)}
-                      />
+                      <Heart on={m.favourite} label={`Like ${m.name}`} onToggle={(on) => like(m, on)} />
                     )}
                   </div>
                   <Macros of={m} />
@@ -505,11 +450,6 @@ export default function Plan() {
       )}
 
       <div className="toast-space" role="status">
-        {waking && busy !== 'plan' && (
-          <div className="toast">
-            <span>{menu ? 'Saved plan. Waking the server…' : 'Waking the server, up to a minute…'}</span>
-          </div>
-        )}
         {toast && (
           <div className="toast">
             <span>{toast.text}</span>

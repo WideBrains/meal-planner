@@ -1,61 +1,50 @@
 // One food and everything it touches (decisions 0023, 0028): what it gives, when I'm eating it in
 // the week I came from (or this one), how much I'm buying, and the dishes that use it.
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
-import { apiGet, apiSend } from '../api.js'
 import { ROLES, longDay, monday, short, today, usesOf, weekText } from '../foods.js'
-import { Icon, MEAL_COLOR, NeverButton, RatingButtons, TopBar } from '../ui.jsx'
+import { change, menuPath, prefPath, save, shopPath, useSaved } from '../saved.js'
+import { Icon, Loading, MEAL_COLOR, NeverButton, RatingButtons, TopBar } from '../ui.jsx'
 
 export default function Food() {
   const { id: idText } = useParams()
   const id = Number(idText)
   const [params] = useSearchParams()
   const start = monday(params.get('week') || today())
-  const [data, setData] = useState(null)
+  const foods = useSaved('/ingredients') // no single-food endpoint; the list is small
+  const { data: pref } = useSaved(prefPath(id))
+  const { data: menu } = useSaved(menuPath(start))
+  const { data: shop } = useSaved(shopPath(start))
+  const { data: allDishes } = useSaved('/dishes')
   const [error, setError] = useState(null)
-
-  useEffect(() => {
-    setData(null)
-    setError(null)
-    Promise.all([
-      apiGet('/ingredients'), // no single-food endpoint; the list is small
-      apiGet(`/ingredients/${id}/pref`),
-      apiGet(`/menu?start=${start}`),
-      apiGet(`/menu/shopping?start=${start}`),
-      apiGet('/dishes'),
-    ])
-      .then(([foods, pref, menu, shop, dishes]) => {
-        const food = foods.find((f) => f.id === id)
-        if (!food) throw new Error('This food no longer exists.')
-        setData({
-          food,
-          pref,
-          uses: usesOf(menu, id),
-          buy: shop.items.find((i) => i.id === id),
-          dishes: dishes.filter((d) => d.ingredients.includes(food.name)),
-        })
-      })
-      .catch((e) => setError(e.message))
-  }, [id, start])
+  const food = foods.data?.find((f) => f.id === id)
 
   async function rateFood(rating) {
+    setError(null)
+    save(prefPath(id), { ...pref, rating }) // shown at once, put back if it fails
     try {
-      await apiSend('PUT', `/ingredients/${id}/pref`, { serving_g: data.pref.serving_g, rating })
-      setData((d) => ({ ...d, pref: { ...d.pref, rating } }))
+      await change('PUT', prefPath(id), { serving_g: pref.serving_g, rating })
     } catch (e) {
+      save(prefPath(id), pref)
       setError(e.message)
     }
   }
 
-  if (!data) {
+  if (!food) {
     return (
       <section>
         <TopBar />
-        {error ? <p className="error pre">{error}</p> : <p>Loading…</p>}
+        {foods.error ? (
+          <p className="error pre">{foods.error}</p>
+        ) : (
+          <p>{foods.loaded ? 'This food no longer exists.' : <Loading />}</p>
+        )}
       </section>
     )
   }
-  const { food, pref, uses, buy, dishes } = data
+  const uses = menu ? usesOf(menu, id) : []
+  const buy = shop?.items.find((i) => i.id === id)
+  const dishes = (allDishes ?? []).filter((d) => d.ingredients.includes(food.name))
   const role = ROLES.find(([v]) => v === food.role)?.[1]
   const tiles = [
     ['kcal', 'Calories', 'kcal', '', 'var(--ink)'],
@@ -95,7 +84,7 @@ export default function Food() {
       {error && <p className="error pre">{error}</p>}
 
       <h2>{start === monday(today()) ? 'This week' : weekText(start)}</h2>
-      {uses.length === 0 && <p className="card muted">Not in the plan.</p>}
+      {uses.length === 0 && <p className="card muted">{menu ? 'Not in the plan.' : <Loading />}</p>}
       {uses.length > 0 && (
         <div className="group">
           {uses.map((u) => (
@@ -133,8 +122,8 @@ export default function Food() {
       )}
 
       <h2>How often</h2>
-      <RatingButtons rating={pref.rating} onRate={rateFood} />
-      <NeverButton rating={pref.rating} onRate={rateFood}>
+      <RatingButtons rating={pref?.rating} disabled={!pref} onRate={rateFood} />
+      <NeverButton rating={pref?.rating} disabled={!pref} onRate={rateFood}>
         Never use this food
       </NeverButton>
       <div className="group" style={{ marginTop: 12 }}>

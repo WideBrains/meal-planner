@@ -2,8 +2,9 @@
 // several random days; this page shows the verdict and one day before and after.
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { apiGet, apiSend } from '../api.js'
+import { apiGet } from '../api.js'
 import { today, usesOf } from '../foods.js'
+import { changeMenu } from '../saved.js'
 import { Back } from '../ui.jsx'
 
 const VERDICT = {
@@ -57,7 +58,7 @@ export default function Fit() {
     setBusy(true)
     setError(null)
     try {
-      const menu = await apiSend('POST', '/menu/use', {
+      const menu = await changeMenu('/menu/use', {
         start: today(),
         today: today(),
         ingredient_id: Number(id),

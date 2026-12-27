@@ -9,6 +9,7 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { apiSend } from '../api.js'
 import { MEAL_TAGS, cap } from '../foods.js'
+import { change } from '../saved.js'
 import { Back, Choice, GoesIn, Method } from '../ui.jsx'
 
 const OBJECTIVES = [
@@ -57,7 +58,7 @@ function RecipeDraft({ mealType, candidate }) {
     setBusy('save')
     setError(null)
     try {
-      const saved = await apiSend('POST', '/recipes', {
+      const saved = await change('POST', '/recipes', {
         ...candidateBody(mealType, candidate),
         name: draft.name,
         steps: draft.steps,

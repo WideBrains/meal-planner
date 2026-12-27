@@ -7,6 +7,7 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { apiSend } from '../api.js'
 import { CATEGORIES, MEAL_TAGS, cap } from '../foods.js'
+import { change } from '../saved.js'
 import { Back } from '../ui.jsx'
 
 const NUMBERS = [
@@ -118,7 +119,7 @@ export default function Judge() {
     setBusy('save')
     setError(null)
     try {
-      const saved = await apiSend('POST', '/products/save', {
+      const saved = await change('POST', '/products/save', {
         label: toLabel(form),
         category,
         meal_tags: tags,

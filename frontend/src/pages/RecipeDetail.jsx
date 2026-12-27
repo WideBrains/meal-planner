@@ -1,26 +1,24 @@
 // One saved recipe (decision 0028): the meal page's look, with its saved totals, steps and grams.
-import { useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
-import { apiGet } from '../api.js'
 import { cap } from '../foods.js'
-import { Back, GoesIn, MEAL_COLOR, Macros, Method } from '../ui.jsx'
+import { useSaved } from '../saved.js'
+import { Back, GoesIn, Loading, MEAL_COLOR, Macros, Method } from '../ui.jsx'
 
 export default function RecipeDetail() {
   const { id } = useParams()
-  const [recipe, setRecipe] = useState(null)
-  const [error, setError] = useState(null)
-
-  useEffect(() => {
-    apiGet(`/recipes/${id}`)
-      .then(setRecipe)
-      .catch((e) => setError(e.message))
-  }, [id])
+  const { data: recipe, error } = useSaved(`/recipes/${id}`)
 
   if (!recipe) {
     return (
       <section>
         <Back />
-        {error ? <p className="error pre">{error}</p> : <p>Loading…</p>}
+        {error ? (
+          <p className="error pre">{error}</p>
+        ) : (
+          <p>
+            <Loading />
+          </p>
+        )}
       </section>
     )
   }

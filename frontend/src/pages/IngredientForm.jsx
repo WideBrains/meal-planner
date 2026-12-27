@@ -4,8 +4,9 @@
 // form stays open so I can fix the value or leave it; saving is never blocked by it.
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { apiGet, apiSend } from '../api.js'
+import { apiGet } from '../api.js'
 import { CATEGORIES, MEAL_TAGS, ROLES, cap } from '../foods.js'
+import { change } from '../saved.js'
 import { Back } from '../ui.jsx'
 
 const NUMBERS = [
@@ -78,9 +79,9 @@ export default function IngredientForm() {
     setError(null)
     try {
       const saved = isNew
-        ? await apiSend('POST', '/ingredients', toBody(form))
-        : await apiSend('PUT', `/ingredients/${id}`, toBody(form))
-      await apiSend('PUT', `/ingredients/${saved.id}/pref`, {
+        ? await change('POST', '/ingredients', toBody(form))
+        : await change('PUT', `/ingredients/${id}`, toBody(form))
+      await change('PUT', `/ingredients/${saved.id}/pref`, {
         serving_g: pref.serving_g === '' ? null : Number(pref.serving_g),
         rating: pref.rating,
       })
@@ -102,7 +103,7 @@ export default function IngredientForm() {
   async function remove() {
     if (!window.confirm(`Delete "${form.name}"? This cannot be undone.`)) return
     try {
-      await apiSend('DELETE', `/ingredients/${id}`)
+      await change('DELETE', `/ingredients/${id}`)
       navigate('/kitchen')
     } catch (err) {
       setError(err.message)

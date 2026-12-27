@@ -1,7 +1,7 @@
 # 0032: Hiding the free server's slow start
 
 Date: 2026-12-27
-Status: accepted (changes the "sleeps when idle" trade-off of 0029)
+Status: accepted, its saved menu replaced by 0033 (changes the "sleeps when idle" trade-off of 0029)
 
 ## Context
 Render's free server stops after 15 minutes without requests. The next open waited 47 s

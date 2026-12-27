@@ -1,4 +1,5 @@
 // Small pieces used by more than one page (decisions 0023, 0028).
+import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { grams, short } from './foods.js'
 
@@ -292,4 +293,22 @@ export function Heart({ on, disabled, onToggle, label }) {
       <Icon name="heart" fill={on ? 'currentColor' : 'none'} />
     </button>
   )
+}
+
+// True once `on` has lasted longer than an awake server takes: it is probably starting (0032).
+const SLOW_MS = 1500
+export function useSlow(on) {
+  const [slow, setSlow] = useState(false)
+  useEffect(() => {
+    setSlow(false)
+    if (!on) return
+    const timer = setTimeout(() => setSlow(true), SLOW_MS)
+    return () => clearTimeout(timer)
+  }, [on])
+  return slow
+}
+
+// Only seen when the phone has no copy yet (0033).
+export function Loading() {
+  return <>{useSlow(true) ? 'The server is starting. This can take a minute…' : 'Loading…'}</>
 }
