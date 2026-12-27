@@ -19,10 +19,12 @@ import {
   weekday,
   weekText,
 } from '../foods.js'
+import { savedMenu, saveMenu } from '../saved.js'
 import { Heart, Icon, MEAL_COLOR, MacroRing, Macros } from '../ui.jsx'
 
 const SWIPE_PX = 90 // far enough that scrolling with a slanted thumb never triggers it
 const UNDO_MS = 8000
+const WAKING_MS = 1500 // an awake server answers sooner; past this it is probably starting up
 const HINT = 'swiped' // set after my first swipe, then the hint goes away
 const PREP = 'prep' // { date: [ticked titles] }
 
@@ -209,7 +211,9 @@ export default function Plan() {
   const start = monday(picked)
   const date = picked < start ? start : picked // on Sunday, show Monday
   const saturday = addDays(start, 5)
-  const [menu, setMenu] = useState(null)
+  const [menu, setMenu] = useState(() => savedMenu(start))
+  const [fresh, setFresh] = useState(false) // false while the menu is the phone's saved copy
+  const [waking, setWaking] = useState(false)
   const [after, setAfter] = useState(null) // next week's menu, loaded on a Saturday for its prep
   const [error, setError] = useState(null)
   const [busy, setBusy] = useState(null) // 'plan' | 'change' | null
@@ -232,7 +236,10 @@ export default function Plan() {
     setError(null)
     try {
       const m = await request()
-      if (here()) setMenu(m)
+      if (here()) {
+        setMenu(m)
+        setFresh(true)
+      }
       return here()
     } catch (e) {
       if (here()) setError(e.message)
@@ -245,21 +252,36 @@ export default function Plan() {
 
   useEffect(() => {
     shown.current = start
-    setMenu(null)
-    setAfter(null)
+    setMenu(savedMenu(start))
+    setFresh(false)
+    setAfter(savedMenu(addDays(start, 7)))
     setToast(null)
     setBusy(null)
     load()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [start])
 
+  useEffect(() => {
+    if (fresh && menu) saveMenu(menu)
+  }, [fresh, menu])
+
+  useEffect(() => {
+    setWaking(false)
+    if (fresh || error) return
+    const timer = setTimeout(() => setWaking(true), WAKING_MS)
+    return () => clearTimeout(timer)
+  }, [fresh, error, start])
+
   // Saturday's evening jobs are for Monday, which is in the next week.
-  const planned = menu?.days.length > 0
+  const planned = fresh && menu?.days.length > 0
   useEffect(() => {
     if (date !== saturday || !planned) return
     let current = true
     loadWeek(addDays(start, 7))
-      .then((m) => current && setAfter(m))
+      .then((m) => {
+        saveMenu(m)
+        if (current) setAfter(m)
+      })
       .catch(() => {}) // the same error shows when I open that week
     return () => {
       current = false
@@ -400,7 +422,7 @@ export default function Plan() {
       </div>
 
       {error && <p className="error pre">{error}</p>}
-      {error && !menu && (
+      {error && !fresh && (
         <button type="button" className="button primary" onClick={load}>
           Try again
         </button>
@@ -434,7 +456,7 @@ export default function Plan() {
             return (
               <SwipeCard
                 key={`${date}-${m.meal_type}-${m.recipe_id}`}
-                disabled={busy !== null}
+                disabled={busy !== null || !fresh}
                 left={fixed ? undefined : () => change(m, false)}
                 right={fixed || m.dish_id === null ? undefined : () => change(m, true)}
               >
@@ -453,7 +475,12 @@ export default function Plan() {
                       <h2>{m.name}</h2>
                     </div>
                     {m.dish_id !== null && (
-                      <Heart on={m.favourite} label={`Like ${m.name}`} onToggle={(on) => like(m, on)} />
+                      <Heart
+                        on={m.favourite}
+                        disabled={!fresh}
+                        label={`Like ${m.name}`}
+                        onToggle={(on) => like(m, on)}
+                      />
                     )}
                   </div>
                   <Macros of={m} />
@@ -478,6 +505,11 @@ export default function Plan() {
       )}
 
       <div className="toast-space" role="status">
+        {waking && busy !== 'plan' && (
+          <div className="toast">
+            <span>{menu ? 'Saved plan. Waking the server…' : 'Waking the server, up to a minute…'}</span>
+          </div>
+        )}
         {toast && (
           <div className="toast">
             <span>{toast.text}</span>

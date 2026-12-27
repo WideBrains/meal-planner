@@ -1,5 +1,14 @@
 # Changelog: what was built and why
 
+## 2026-12-27: No more waiting for the server to wake
+**What I built** (decision 0032)
+- Plan and the meal page show the last menu saved on the phone at once, and unlock changes when
+  the server answers. A short note says when the server is waking up.
+- `/health` accepts HEAD requests, so an uptime monitor can keep the free server awake.
+
+**Why**
+After 15 idle minutes the free server took about 47 seconds to answer.
+
 ## 2026-12-26: New logo
 **What I built** (decision 0031)
 - A new icon: a cream plate on near-black with four portions in the meal colours. Used for the

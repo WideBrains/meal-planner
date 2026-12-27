@@ -4,21 +4,30 @@ import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { apiGet, apiSend } from '../api.js'
 import { cap, longDay, monday, slotOf, today } from '../foods.js'
+import { savedMenu, saveMenu } from '../saved.js'
 import { GoesIn, Heart, MEAL_COLOR, Macros, Method, NeverButton, RatingButtons, TopBar } from '../ui.jsx'
 
 export default function Meal() {
   const { date, meal: mealType } = useParams()
   const start = monday(date)
-  const [menu, setMenu] = useState(null)
+  const [menu, setMenu] = useState(() => savedMenu(start))
+  const [fresh, setFresh] = useState(false) // false while the menu is the phone's saved copy
   const [recipe, setRecipe] = useState(null) // steps and prep time; the menu has the rest
   const [error, setError] = useState(null)
   const [busy, setBusy] = useState(null) // 'swap' | 'keep' | 'rate' | null
 
   useEffect(() => {
     apiGet(`/menu?start=${start}`)
-      .then(setMenu)
+      .then((m) => {
+        setMenu(m)
+        setFresh(true)
+      })
       .catch((e) => setError(e.message))
   }, [start])
+
+  useEffect(() => {
+    if (fresh && menu) saveMenu(menu)
+  }, [fresh, menu])
 
   const meal = menu?.days.find((d) => d.date === date)?.meals.find((m) => m.meal_type === mealType)
   const recipeId = meal?.recipe_id
@@ -64,12 +73,13 @@ export default function Meal() {
         {error ? (
           <p className="error pre">{error}</p>
         ) : (
-          <p>{menu ? 'This meal is not planned.' : 'Loading…'}</p>
+          <p>{fresh ? 'This meal is not planned.' : 'Loading…'}</p>
         )}
       </section>
     )
   }
 
+  const wait = busy !== null || !fresh
   const fixed = meal.locked || date < today()
   const like = (favourite) =>
     run('like', async () => {
@@ -82,18 +92,13 @@ export default function Meal() {
         <button
           type="button"
           className="pill quiet"
-          disabled={busy !== null}
+          disabled={wait}
           aria-pressed={meal.locked}
           onClick={() => run('keep', () => apiSend('POST', '/menu/lock', { ...slot, locked: !meal.locked }))}
         >
           {meal.locked ? 'Kept' : 'Keep'}
         </button>
-        <button
-          type="button"
-          className="pill"
-          disabled={busy !== null || fixed}
-          onClick={() => run('swap', swap)}
-        >
+        <button type="button" className="pill" disabled={wait || fixed} onClick={() => run('swap', swap)}>
           Change it
         </button>
       </TopBar>
@@ -104,7 +109,7 @@ export default function Meal() {
             {recipe?.prep_minutes > 0 && `, ${recipe.prep_minutes} min`}
           </p>
           {meal.dish_id !== null && (
-            <Heart on={meal.favourite} disabled={busy !== null} label={`Like ${meal.name}`} onToggle={like} />
+            <Heart on={meal.favourite} disabled={wait} label={`Like ${meal.name}`} onToggle={like} />
           )}
         </div>
         <h1>{meal.name}</h1>
@@ -124,8 +129,8 @@ export default function Meal() {
       {meal.dish_id !== null && (
         <>
           <h2>How often should it come up</h2>
-          <RatingButtons rating={meal.rating} disabled={busy !== null} onRate={rate} />
-          <NeverButton rating={meal.rating} disabled={busy !== null} onRate={rate} />
+          <RatingButtons rating={meal.rating} disabled={wait} onRate={rate} />
+          <NeverButton rating={meal.rating} disabled={wait} onRate={rate} />
         </>
       )}
     </section>

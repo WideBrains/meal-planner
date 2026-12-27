@@ -299,7 +299,8 @@ def _get_or_404(db: Session, ingredient_id: int) -> Ingredient:
     return ing
 
 
-@app.get("/health")
+# HEAD too: uptime monitors may send it, and a 405 would read as "down" (decision 0032).
+@app.api_route("/health", methods=["GET", "HEAD"])
 def health() -> dict:
     return {"status": "ok"}
 

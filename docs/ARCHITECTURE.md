@@ -243,6 +243,7 @@ flowchart LR
   methods and two headers, `_llm_rate_limit` dependency on `/recipes/draft`,
   `/products/read-label`, `/products/judge`, `/import/extract`, `/insights/summary`; startup
   refuses a non-SQLite DB without `APP_TOKEN`.
+- `frontend/src/saved.js`: the last menus in localStorage, shown by Plan and Meal until the API answers (0032).
 - `frontend/src/api.js`: sends the token from localStorage; a 401 clears it and fires
   `app-token-needed`; `App.jsx` then shows the token form (reload after saving).
 - `frontend/public`: `manifest.webmanifest` (standalone, relative scope), icons (192, 512,

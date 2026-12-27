@@ -237,6 +237,10 @@ If the seed on your laptop fails with "failed to resolve host ... neon.tech", yo
 DNS refuses Neon's names. Add `&hostaddr=<IP>` to the URL for that one command (look the IP up
 with `nslookup <host> 1.1.1.1`); Render needs no such change.
 
+Keep it awake (decision 0032): the free server stops after 15 idle minutes and takes about 50 s to
+start. At uptimerobot.com (free), add an HTTP(s) monitor for `https://<service>.onrender.com/health`
+every 5 minutes. Never put the app token in it.
+
 **4. Frontend: GitHub Pages**
 1. Repository -> Settings -> Pages -> Build and deployment -> Source: **GitHub Actions**.
 2. Settings -> Secrets and variables -> Actions -> **Variables** tab -> New repository variable:
